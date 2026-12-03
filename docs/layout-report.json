@@ -1,0 +1,66 @@
+[
+  {
+    "scenario": "ting",
+    "imageErrors": 0,
+    "horizontalOverflow": false,
+    "width": 320,
+    "pageWidth": 320,
+    "images": 78
+  },
+  {
+    "scenario": "ting",
+    "imageErrors": 0,
+    "horizontalOverflow": false,
+    "width": 375,
+    "pageWidth": 375,
+    "images": 78
+  },
+  {
+    "scenario": "luxury",
+    "imageErrors": 0,
+    "horizontalOverflow": false,
+    "width": 320,
+    "pageWidth": 320,
+    "images": 63
+  },
+  {
+    "scenario": "luxury",
+    "imageErrors": 0,
+    "horizontalOverflow": false,
+    "width": 375,
+    "pageWidth": 375,
+    "images": 63
+  },
+  {
+    "scenario": "dragons",
+    "imageErrors": 0,
+    "horizontalOverflow": false,
+    "width": 320,
+    "pageWidth": 320,
+    "images": 77
+  },
+  {
+    "scenario": "dragons",
+    "imageErrors": 0,
+    "horizontalOverflow": false,
+    "width": 375,
+    "pageWidth": 375,
+    "images": 77
+  },
+  {
+    "scenario": "advice",
+    "imageErrors": 0,
+    "horizontalOverflow": false,
+    "width": 320,
+    "pageWidth": 320,
+    "images": 118
+  },
+  {
+    "scenario": "advice",
+    "imageErrors": 0,
+    "horizontalOverflow": false,
+    "width": 375,
+    "pageWidth": 375,
+    "images": 118
+  }
+]

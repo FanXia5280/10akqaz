@@ -1,0 +1,110 @@
+:host {
+  display: inline-block;
+  vertical-align: top;
+  max-width: 100%;
+  line-height: 0;
+}
+
+.mahjong-tile {
+  position: relative;
+  display: block;
+  width: 72rpx;
+  height: 100rpx;
+  max-width: 100%;
+  box-sizing: border-box;
+  border-radius: 10rpx;
+  filter: drop-shadow(0 5rpx 3rpx rgba(0, 0, 0, 0.24));
+}
+
+.tile-back {
+  position: absolute;
+  inset: 7rpx 0 0;
+  border: 1rpx solid #07533b;
+  border-radius: 10rpx;
+  background: linear-gradient(100deg, #087446 0%, #20965e 30%, #075d3f 100%);
+  box-shadow: inset 0 -3rpx 0 rgba(1, 51, 34, 0.48);
+}
+
+.tile-edge {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 6rpx;
+  left: 0;
+  border: 1rpx solid #cfbea0;
+  border-radius: 10rpx;
+  background: linear-gradient(100deg, #e2d5bb 0%, #fffdf1 16%, #f6eedc 78%, #c7b28d 100%);
+  box-shadow: inset 0 -4rpx 0 #d7c8ab;
+}
+
+.tile-face {
+  position: absolute;
+  top: 2rpx;
+  right: 3rpx;
+  bottom: 10rpx;
+  left: 3rpx;
+  overflow: hidden;
+  border-radius: 7rpx;
+  background: #fbf6e8;
+  box-shadow: inset 0 1rpx 0 #fffef7;
+}
+
+.tile-image {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.tile-shine {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  pointer-events: none;
+  border-radius: inherit;
+  box-shadow: inset 1rpx 1rpx 1rpx rgba(255, 255, 255, 0.7);
+  background: linear-gradient(140deg, rgba(255, 255, 255, 0.12), transparent 35%);
+}
+
+.tile--small {
+  width: 60rpx;
+  height: 84rpx;
+  border-radius: 9rpx;
+}
+
+.tile--small .tile-back,
+.tile--small .tile-edge {
+  border-radius: 9rpx;
+}
+
+.tile--mini {
+  width: 40rpx;
+  height: 58rpx;
+  border-radius: 6rpx;
+  filter: drop-shadow(0 2rpx 2rpx rgba(0, 0, 0, 0.18));
+}
+
+.tile--mini .tile-back {
+  top: 5rpx;
+  border-radius: 6rpx;
+}
+
+.tile--mini .tile-edge {
+  bottom: 4rpx;
+  border-radius: 6rpx;
+  box-shadow: inset 0 -2rpx 0 #d7c8ab;
+}
+
+.tile--mini .tile-face {
+  top: 1rpx;
+  right: 2rpx;
+  bottom: 7rpx;
+  left: 2rpx;
+  border-radius: 4rpx;
+}
+
+.tile--disabled {
+  opacity: 0.34;
+  filter: saturate(0.45);
+}

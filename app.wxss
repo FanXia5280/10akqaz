@@ -1,0 +1,20 @@
+/* 全局设计 token —— 液态玻璃 · 翡翠麻将主题 */
+page {
+  --bg-deep: #072a1f;
+  --bg-mid: #0a3d2e;
+  --bg-top: #0f4a36;
+  --gold: #e9c46a;
+  --gold-deep: #d4a94a;
+  --text: #f2faf5;
+  --text-dim: rgba(242, 250, 245, 0.62);
+  --glass: rgba(255, 255, 255, 0.09);
+  --glass-strong: rgba(255, 255, 255, 0.15);
+  --glass-border: rgba(255, 255, 255, 0.18);
+
+  background: #072a1f;
+  font-family: -apple-system, "PingFang SC", "Helvetica Neue", "Microsoft YaHei", sans-serif;
+  color: #f2faf5;
+  font-size: 28rpx;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+}

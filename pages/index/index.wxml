@@ -1,0 +1,299 @@
+<!-- 每个面子、对子和将独立成组，并标出新来的胡牌张。 -->
+<template name="winning-pattern">
+  <view class="pattern">
+    <view class="pattern-label">{{pattern.label}}</view>
+    <view class="win-use" wx:if="{{pattern.winUseText}}">{{pattern.winUseText}}</view>
+    <view class="pattern-groups">
+      <view class="meld" wx:for="{{pattern.groups}}" wx:for-item="meld" wx:key="key">
+        <view class="meld-tiles">
+          <view class="incoming-tile {{part.isWinning ? 'incoming-tile-marked' : ''}}" wx:for="{{meld.tiles}}" wx:for-item="part" wx:key="key">
+            <mahjong-tile code="{{part.code}}" size="mini"></mahjong-tile>
+          </view>
+        </view>
+        <text class="meld-caption">{{meld.tiles.length === 2 ? '对子' : '面子'}}</text>
+      </view>
+      <view class="meld meld-pair" wx:if="{{pattern.pair && pattern.pair.length}}">
+        <view class="meld-tiles">
+          <view class="incoming-tile {{part.isWinning ? 'incoming-tile-marked' : ''}}" wx:for="{{pattern.pair}}" wx:for-item="part" wx:key="key">
+            <mahjong-tile code="{{part.code}}" size="mini"></mahjong-tile>
+          </view>
+        </view>
+        <text class="meld-caption">将</text>
+      </view>
+    </view>
+    <view class="pattern-detail" wx:if="{{pattern.detail}}">{{pattern.detail}}</view>
+  </view>
+</template>
+
+<view class="page {{((drawnTile || callNeedsDiscard) && selectedDiscard) ? 'page-with-discard' : ''}}">
+  <view class="blob blob1"></view>
+  <view class="blob blob2"></view>
+  <view class="blob blob3"></view>
+
+  <view class="header">
+    <view class="header-title">扣点点 · 听牌器</view>
+    <view class="header-sub">永济扣点点麻将 · 摸牌出牌助手</view>
+    <button class="share-button" open-type="share" aria-label="分享小程序给朋友">分享给朋友</button>
+  </view>
+
+  <view class="glass card hand-card">
+    <view class="card-head">
+      <text class="card-title">我的手牌</text>
+      <text class="card-count">{{hand.length}} / {{13 - 3 * melds.length}} 张门前牌</text>
+    </view>
+    <view class="turn-status">{{callNeedsDiscard ? '已碰牌 · 请先选择一张打出' : (awaitingSupplement ? (hand.length < 13 - 3 * melds.length ? '暗杠后补张 · 选一张补入手牌' : '杠后补张 · 请选择补张') : (hand.length < 13 - 3 * melds.length ? '先补齐当前门前手牌' : (drawnTile ? '已摸牌 · 请选择一张打出' : '手牌已就绪 · 请选择本次摸牌')))}}</view>
+
+    <view class="turn-hand-layout">
+      <view class="concealed-hand">
+        <view class="hand-area" wx:if="{{hand.length > 0}}">
+          <view class="hand-slot {{selectedDiscard && selectedDiscard.uid === item.uid ? 'hand-slot-selected' : ''}}" hover-class="{{calculating ? 'none' : 'tile-hover'}}" hover-stay-time="80" wx:for="{{hand}}" wx:key="uid" data-index="{{index}}" bindtap="onHandTap" aria-role="button" aria-label="{{drawnTile || callNeedsDiscard ? '选择打出' : '移除'}}{{item.name}}">
+            <mahjong-tile code="{{item.code}}" size="small"></mahjong-tile>
+          </view>
+        </view>
+        <view class="hand-empty" wx:else>
+          <view class="empty-title">点选下方牌面</view>
+          <view class="empty-sub">{{melds.length ? '按当前副露数录入门前牌' : '先录入当前13张手牌'}}</view>
+        </view>
+      </view>
+      <view class="draw-panel">
+        <text class="draw-label">{{awaitingSupplement ? '杠后补张' : '本次摸牌'}}</text>
+        <view class="draw-tile {{selectedDiscard && drawnTile && selectedDiscard.uid === drawnTile.uid ? 'hand-slot-selected' : ''}}" wx:if="{{drawnTile}}" hover-class="{{calculating ? 'none' : 'tile-hover'}}" data-source="draw" bindtap="onChooseDiscard" aria-role="button" aria-label="选择打出摸到的{{drawnTile.name}}">
+          <mahjong-tile code="{{drawnTile.code}}" size="normal"></mahjong-tile>
+        </view>
+        <view class="draw-empty {{hand.length < 13 - 3 * melds.length ? 'draw-not-ready' : ''}}" wx:else bindtap="onSelectDraw" aria-role="button" aria-label="选择本次摸牌或杠后补张">
+          <text class="draw-plus">＋</text>
+          <text class="draw-empty-label">摸牌</text>
+        </view>
+        <text class="draw-caption">{{drawnTile ? '点此可摸切' : (hand.length < 13 - 3 * melds.length ? '先补齐门前牌' : (awaitingSupplement ? '选择补张' : '从下方选牌'))}}</text>
+      </view>
+    </view>
+
+    <view class="meld-tools">
+      <view class="wait-top-row">
+        <view class="wait-advice" wx:if="{{result && result.mode === 'advice' && result.items.length}}" data-code="{{result.items[0].key}}" bindtap="onChooseDiscard" aria-role="button">
+          <text class="wait-advice-main">打 {{result.items[0].tile.name}}</text>
+          <text class="wait-advice-sub">{{result.items[0].shanten === 0 ? (result.items[0].canBaoTing ? '打出即听 · 可报听' : '打出即听') : '打出后距听' + result.items[0].shanten + '步'}}</text>
+        </view>
+        <view class="wait-advice" wx:elif="{{result && result.mode === 'win'}}" bindtap="scrollToResult" aria-role="button">
+          <text class="wait-advice-main">胡 {{result.winningTile.name}}</text>
+          <text class="wait-advice-sub">本次摸牌成牌</text>
+        </view>
+        <view class="wait-inline" wx:if="{{result && result.mode === 'ting'}}">
+          <view class="wait-zone-tiles">
+            <view class="wait-zone-tile {{wait.remaining === 0 ? 'wait-zone-dead' : ''}} {{wait.canDianpao ? 'wait-zone-dianpao' : ''}}" wx:for="{{result.waits}}" wx:for-item="wait" wx:key="code" data-code="{{wait.code}}" bindtap="onOpenWaitModal" aria-role="button" aria-label="查看{{wait.name}}的胡牌拆解">
+              <mahjong-tile code="{{wait.code}}" size="mini"></mahjong-tile>
+            </view>
+          </view>
+          <view class="wait-zone-note">{{result.canBaoTing ? '可报听 · ' : ''}}{{result.totalWaitKinds}}种听口 · 点牌看拆解</view>
+        </view>
+        <view class="wait-inline-empty" wx:elif="{{result && result.mode === 'waiting'}}">未听 · 距听{{result.shanten}}步</view>
+        <view class="wait-inline-empty" wx:else>录满后自动查听</view>
+      </view>
+      <view class="call-zone">
+        <view class="meld-tools-head">
+          <text class="meld-tools-title">碰杠识别</text>
+          <text class="meld-tools-help">碰后打出一张，杠后补张</text>
+        </view>
+        <view class="meld-list" wx:if="{{melds.length}}">
+          <view class="meld-chip" wx:for="{{melds}}" wx:for-item="meld" wx:key="id">
+            <text class="meld-kind">{{meld.label}}</text>
+            <view class="meld-chip-tiles">
+              <mahjong-tile code="{{code}}" size="mini" wx:for="{{meld.codes}}" wx:for-item="code" wx:for-index="tileIndex" wx:key="tileIndex"></mahjong-tile>
+            </view>
+          </view>
+        </view>
+        <scroll-view scroll-x="true" class="call-options-scroll" wx:if="{{callOptions.length}}">
+          <view class="call-options-row">
+            <view class="call-option-v {{item.recommendation ? 'call-option-recommended' : ''}}" wx:for="{{callOptions}}" wx:key="key" data-action="{{item.action}}" data-code="{{item.code}}" bindtap="onQuickMeld" aria-role="button" aria-label="{{item.recommendationText}}{{item.name}}">
+              <mahjong-tile code="{{item.code}}" size="mini"></mahjong-tile>
+              <text class="call-v-label">{{item.label}} {{item.name}}</text>
+              <text class="call-v-rec {{item.recommendation ? 'call-recommendation-yes' : ''}}">{{item.recommendationText}}</text>
+              <text class="call-v-reason">{{item.reason}}</text>
+            </view>
+          </view>
+        </scroll-view>
+        <view class="call-none" wx:elif="{{!melds.length}}">暂无可碰杠</view>
+      </view>
+    </view>
+
+    <view class="advice-inline" wx:if="{{result && !calculating && result.mode === 'advice'}}">
+      <view class="advice-inline-head">
+        <text class="card-title">摸牌后打哪张</text>
+        <text class="card-count">{{result.items.length}} 种建议 · 点牌即选</text>
+      </view>
+      <view class="advice-item {{item.best ? 'advice-best' : ''}} {{selectedDiscard && selectedDiscard.code === item.key ? 'advice-selected' : ''}}" wx:for="{{result.items}}" wx:key="key" data-code="{{item.key}}" bindtap="onChooseDiscard" aria-role="button" aria-label="选择打出{{item.tile.name}}">
+        <view class="advice-tile"><mahjong-tile code="{{item.tile.code}}" size="mini"></mahjong-tile></view>
+        <view class="advice-body">
+          <view class="advice-line">
+            <text class="advice-name">打 {{item.tile.name}}</text>
+            <text class="best-label" wx:if="{{item.best}}">★推荐</text>
+            <text class="drawn-badge" wx:if="{{item.isDrawn}}">可摸切</text>
+            <text class="advice-status {{item.canBaoTing && item.shanten === 0 ? 'ting-can-report' : ''}}">{{item.shanten === 0 ? (item.deadTenpai ? '听口已见完' : (item.canBaoTing ? '即听·可报听' : '即听')) : '距听' + item.shanten + '步'}}</text>
+            <text class="advice-selected-mark" wx:if="{{selectedDiscard && selectedDiscard.code === item.key}}">✓已选</text>
+          </view>
+          <view class="advice-stat-line">进张{{item.waitsCount}}种 · 未见{{item.remainingCount}}张 · 点值{{item.pointPotential}}<block wx:if="{{item.shanten === 0}}"> · 接炮{{item.dianpaoPointPotential}}</block></view>
+          <view class="advice-mini-row" wx:if="{{advExpanded === item.key && item.shanten === 0 && item.tingWaits.length}}">
+            <view class="advice-mini-wait {{tingWait.remaining === 0 ? 'advice-mini-dead' : ''}}" wx:for="{{item.tingWaits}}" wx:for-item="tingWait" wx:key="code">
+              <mahjong-tile code="{{tingWait.code}}" size="mini"></mahjong-tile>
+              <text class="advice-mini-text">{{tingWait.remaining === 0 ? '已见完' : tingWait.remaining + '张'}}{{tingWait.canDianpao ? ' · 炮' : ' · 摸'}}</text>
+            </view>
+          </view>
+        </view>
+        <view class="advice-expand" wx:if="{{item.shanten === 0 && item.tingWaits.length}}" data-key="{{item.key}}" catchtap="onToggleAdvice" aria-role="button">{{advExpanded === item.key ? '收起' : '听口'}}</view>
+      </view>
+    </view>
+
+    <view class="hand-actions">
+      <text class="hint">{{drawnTile || callNeedsDiscard ? '点手牌或摸牌，选择待打出的牌' : '点手牌可移除修正 · 每种最多四张'}}</text>
+      <view class="btn-clear" hover-class="btn-clear-hover" bindtap="onClear" aria-role="button">清空重选</view>
+    </view>
+    <view class="turn-tools" wx:if="{{drawnTile || undoAvailable || lastDiscard}}">
+      <text class="last-discard" wx:if="{{lastDiscard}}">上次打出：{{lastDiscard.name}}</text>
+      <view class="turn-tool" wx:if="{{drawnTile}}" bindtap="onClearDraw" aria-role="button">清除摸牌</view>
+      <view class="turn-tool" wx:if="{{undoAvailable}}" bindtap="onUndoDiscard" aria-role="button">撤销上次出牌</view>
+    </view>
+
+    <view class="discard-confirm" wx:if="{{drawnTile || callNeedsDiscard}}">
+      <view class="discard-selection">
+        <text class="selection-label">{{selectedDiscard ? '已选打出' : '请选择要打出的牌'}}</text>
+        <view class="selected-discard-preview" wx:if="{{selectedDiscard}}">
+          <mahjong-tile code="{{selectedDiscard.code}}" size="mini"></mahjong-tile>
+          <text class="selected-discard-name">{{selectedDiscard.name}}</text>
+          <text class="drawn-badge" wx:if="{{selectedDiscard.fromDraw}}">摸切</text>
+        </view>
+      </view>
+      <view class="confirm-discard {{!selectedDiscard || calculating ? 'confirm-disabled' : ''}}" bindtap="onConfirmDiscard" aria-role="button" aria-disabled="{{!selectedDiscard || calculating}}">确认打出</view>
+    </view>
+    <view class="turn-note">{{callNeedsDiscard ? '碰牌后门前多一张：选一张打出后，按副露数继续查听。' : (awaitingSupplement ? '杠后请选择补张；补张后查看建议并确认打出。' : (drawnTile ? '门前手牌＋本次摸牌一起分析；打出后保留当前副露对应的门前张数。' : '录满当前门前张数后，选择本次摸牌，查看建议再确认打出。'))}}</view>
+    <view class="discard-history">
+      <view class="discard-history-head">
+        <text class="discard-history-title">本局弃牌</text>
+        <text class="discard-history-count">{{discards.length}} 张 · 已计入已见牌</text>
+      </view>
+      <view class="discard-history-tiles" wx:if="{{discards.length}}">
+        <view class="discard-history-tile {{index === discards.length - 1 ? 'discard-history-latest' : ''}}" wx:for="{{discards}}" wx:key="uid" aria-label="第{{index + 1}}张弃牌，{{item.name}}">
+          <mahjong-tile code="{{item.code}}" size="mini"></mahjong-tile>
+        </view>
+      </view>
+      <view class="discard-history-empty" wx:else>确认打出后，弃牌按顺序记录在这里。</view>
+    </view>
+  </view>
+
+  <view class="glass card picker-card">
+    <view class="card-head">
+      <text class="card-title">{{callNeedsDiscard ? '碰后先打出一张' : (awaitingSupplement ? '杠后补张' : (hand.length < 13 - 3 * melds.length ? '补齐门前手牌' : (drawnTile ? '更换本次摸牌' : '选择本次摸牌')))}}</text>
+      <text class="card-count">{{callNeedsDiscard ? '先完成碰牌出牌' : (hand.length < 13 - 3 * melds.length ? '还差 ' + (13 - 3 * melds.length - hand.length) + ' 张' : '点牌即可选择')}}</text>
+    </view>
+    <view class="group" wx:for="{{groups}}" wx:for-item="g" wx:key="label">
+      <view class="group-label">{{g.label}}</view>
+      <view class="group-tiles">
+        <view class="picker-slot {{item.disabled ? 'picker-disabled' : ''}}" hover-class="{{item.disabled || calculating ? 'none' : 'tile-hover'}}" hover-stay-time="80" wx:for="{{g.tiles}}" wx:key="code" data-code="{{item.code}}" data-disabled="{{item.disabled || calculating}}" bindtap="onPick" aria-role="button" aria-label="选择{{item.name}}，手中{{item.selectedCount}}张，已弃{{item.discardedCount}}张，副露{{item.exposedCount}}张">
+          <mahjong-tile code="{{item.code}}" size="small" disabled="{{item.disabled || calculating}}"></mahjong-tile>
+          <text class="selected-count {{item.disabled ? 'count-full' : ''}}" wx:if="{{item.selectedCount}}">{{item.selectedCount}}</text>
+          <text class="discarded-count" wx:if="{{item.discardedCount}}">弃{{item.discardedCount}}</text>
+          <text class="exposed-count" wx:if="{{item.exposedCount}}">副{{item.exposedCount}}</text>
+        </view>
+      </view>
+    </view>
+  </view>
+
+  <view class="glass card status-card" wx:if="{{calculating}}">
+    <view class="calculating"><view class="loading-dot"></view><text>正在分析牌型与进张…</text></view>
+  </view>
+  <view class="glass card error-card" wx:if="{{errorMessage}}">
+    <view class="error-title">请检查手牌</view>
+    <view class="error-message">{{errorMessage}}</view>
+  </view>
+
+  <view class="glass card result-card" id="resultCard" wx:if="{{result && !calculating && (result.mode === 'waiting' || result.mode === 'win')}}">
+    <view class="card-head result-head">
+      <text class="card-title">{{result.mode === 'waiting' ? '等待摸牌' : '本次自摸成牌'}}</text>
+      <text class="card-count" wx:if="{{result.mode === 'win' && result.isWin}}">{{result.patternCount}} 种拆解</text>
+    </view>
+
+    <block wx:if="{{result.mode === 'waiting'}}">
+      <view class="waiting-body">
+        <view class="waiting-shanten">距听 <text class="stat-value">{{result.shanten}}</text> 步</view>
+        <view class="result-message" wx:if="{{result.message}}">{{result.message}}</view>
+        <view class="waiting-draw" bindtap="onSelectDraw" aria-role="button">＋ 选择本次摸牌</view>
+        <view class="waiting-note">摸牌后，比较这14张里打哪张更合适。</view>
+      </view>
+    </block>
+
+    <block wx:if="{{result.mode === 'win'}}">
+      <view class="self-draw-head" wx:if="{{result.winningTile}}">
+        <mahjong-tile code="{{result.winningTile.code}}" size="normal"></mahjong-tile>
+        <view class="self-draw-info"><text class="self-draw-label">本次摸到</text><text class="self-draw-name">{{result.winningTile.name}}</text></view>
+      </view>
+      <view class="result-badge {{result.isWin ? 'badge-ok' : 'badge-no'}}">{{result.isWin ? '✓ 本次摸牌已符合胡牌结构' : '本次摸牌尚未成牌'}}</view>
+      <view class="result-message" wx:if="{{result.message}}">{{result.message}}</view>
+      <block wx:for="{{result.patterns}}" wx:for-item="pattern" wx:key="id">
+        <template is="winning-pattern" data="{{pattern: pattern}}"></template>
+      </block>
+    </block>
+
+  </view>
+
+  <view class="discard-dock" wx:if="{{(drawnTile || callNeedsDiscard) && selectedDiscard}}">
+    <view class="dock-selection">
+      <mahjong-tile code="{{selectedDiscard.code}}" size="mini"></mahjong-tile>
+      <view class="dock-text"><text class="dock-label">待打 {{selectedDiscard.name}}</text><text class="dock-caption">{{selectedDiscard.fromDraw ? '本次摸切' : '打出手牌，收进摸牌'}}</text></view>
+    </view>
+    <view class="confirm-discard dock-confirm {{calculating ? 'confirm-disabled' : ''}}" bindtap="onConfirmDiscard" aria-role="button" aria-disabled="{{calculating}}">确认打出</view>
+  </view>
+  <view class="picker-modal" wx:if="{{waitModal !== null}}" bindtap="onCloseWaitModal">
+    <view class="picker-modal-card" catchtap="noop">
+      <view class="picker-modal-head">
+        <text class="picker-modal-title">胡牌拆解</text>
+        <view class="picker-modal-close" bindtap="onCloseWaitModal" aria-role="button">关闭</view>
+      </view>
+      <scroll-view scroll-y="true" class="picker-modal-scroll">
+        <block wx:for="{{result.waits}}" wx:for-item="wait" wx:key="code">
+          <block wx:if="{{wait.code === waitModal}}">
+            <view class="wait-modal-summary">
+              <view class="wait-tile"><mahjong-tile code="{{wait.code}}" size="normal"></mahjong-tile></view>
+              <view class="wait-info">
+                <view class="wait-title-row"><text class="wait-name">胡 {{wait.name}}</text><text class="wait-remaining">{{wait.remaining === 0 ? '已见完 · 无剩余' : '未见牌最多 ' + wait.remaining + ' 张'}}</text></view>
+                <view class="methods">
+                  <text class="method-badge method-gold" wx:if="{{wait.canDianpao}}">可点炮</text>
+                  <text class="method-badge" wx:if="{{wait.canZimo}}">可自摸</text>
+                  <text class="method-badge" wx:if="{{!wait.canDianpao}}">只能自摸</text>
+                </view>
+                <view class="method-reason">{{wait.methodReason}}</view>
+              </view>
+            </view>
+            <view class="pattern-summary">{{wait.patternSummary}}<text wx:if="{{wait.patternCount > 1}}"> · 共 {{wait.patternCount}} 种拆解</text></view>
+            <block wx:for="{{wait.patterns}}" wx:for-item="pattern" wx:key="id">
+              <template is="winning-pattern" data="{{pattern: pattern}}"></template>
+            </block>
+          </block>
+        </block>
+      </scroll-view>
+    </view>
+  </view>
+
+  <view class="picker-modal" wx:if="{{pickerModal}}" bindtap="onClosePickerModal">
+    <view class="picker-modal-card" catchtap="noop">
+      <view class="picker-modal-head">
+        <text class="picker-modal-title">{{awaitingSupplement ? '选择杠后补张' : '选择本次摸牌'}}</text>
+        <view class="picker-modal-close" bindtap="onClosePickerModal" aria-role="button">关闭</view>
+      </view>
+      <scroll-view scroll-y="true" class="picker-modal-scroll">
+        <view class="group" wx:for="{{groups}}" wx:for-item="g" wx:key="label">
+          <view class="group-label">{{g.label}}</view>
+          <view class="group-tiles">
+            <view class="picker-slot {{item.disabled ? 'picker-disabled' : ''}}" wx:for="{{g.tiles}}" wx:key="code" data-code="{{item.code}}" data-disabled="{{item.disabled}}" bindtap="onModalPick" aria-role="button" aria-label="选择{{item.name}}作为本次摸牌">
+              <mahjong-tile code="{{item.code}}" size="small" disabled="{{item.disabled}}"></mahjong-tile>
+              <text class="selected-count {{item.disabled ? 'count-full' : ''}}" wx:if="{{item.selectedCount}}">{{item.selectedCount}}</text>
+              <text class="discarded-count" wx:if="{{item.discardedCount}}">弃{{item.discardedCount}}</text>
+              <text class="exposed-count" wx:if="{{item.exposedCount}}">副{{item.exposedCount}}</text>
+            </view>
+          </view>
+        </view>
+      </scroll-view>
+      <view class="picker-modal-note">点选一张作为本次摸到的牌，弹窗自动关闭</view>
+    </view>
+  </view>
+
+  <view class="footer">扣点点麻将 · 本地计算 · 无需联网</view>
+</view>

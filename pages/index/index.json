@@ -1,0 +1,6 @@
+{
+  "navigationBarTitleText": "扣点点听牌器",
+  "usingComponents": {
+    "mahjong-tile": "/components/mahjong-tile/index"
+  }
+}
