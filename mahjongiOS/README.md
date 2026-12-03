@@ -1,6 +1,6 @@
 # 扣点点 · 原生 iOS
 
-原生 SwiftUI 麻将助手，沿用现有 mahjong 项目的牌面与永济麻将规则。界面使用翡翠绿、暖金和米白色；iOS 26 使用系统 Liquid Glass，iOS 17–25 使用系统材质降级显示。
+原生 SwiftUI 麻将助手，沿用现有 mahjong 项目的牌面与永济麻将规则。界面采用翡翠绿、暖金和米白色，并直接使用 iOS 26 SwiftUI 原生 Liquid Glass API 绘制内容卡片、交互按钮、提示和底部导航；不提供旧系统磨砂材质降级版本。
 
 ## 原生实现
 
@@ -11,7 +11,7 @@
 - 没有 WKWebView、Capacitor 或 HTML 页面运行于 App 内。目录中的预览 HTML 和 PNG 仅是先前的设计稿，未加入 App 资源。
 - 牌局数据保存在本机 UserDefaults。联网仅用于主动/启动检查更新和用户触发的 IPA 下载。
 
-系统要求：iOS / iPadOS 17.0 或更高。应用标识：`com.fanxia5280.koudiandian`。
+系统要求：iOS / iPadOS 26.0 或更高。应用标识：`com.fanxia5280.koudiandian`。
 
 ## 首次安装
 
@@ -64,14 +64,14 @@ bash mahjongiOS/scripts/build-unsigned-ipa.sh
 3. 归档 iPhone/iPad App，生成未签名 IPA 与 SHA-256 文件。
 4. 普通 `main` 推送上传 Actions artifact；`v*` 标签额外发布 GitHub Release，供手机更新检查读取。
 
-首发标签为 `v1.0.0`。以后更新时，先修改 `ios/project.yml` 中的 `MARKETING_VERSION` 和本目录的发布说明，再提交与推送。例如下一个版本：
+本次 Liquid Glass 重设计标签为 `v1.0.1`。以后更新时，先修改 `ios/project.yml` 中的 `MARKETING_VERSION` 和本目录的发布说明，再提交与推送。例如下一个版本：
 
 ```sh
 git add mahjongiOS .github/workflows/ios.yml
-git commit -m "Release native iOS version 1.0.1"
+git commit -m "Release native iOS version 1.0.2"
 git push origin main
-git tag v1.0.1
-git push origin v1.0.1
+git tag v1.0.2
+git push origin v1.0.2
 ```
 
 标签必须与 `MARKETING_VERSION` 一致。每个正式版本仅发布一组 IPA 与校验文件；已公开 Release 的安装包保持不变，修改程序应递增版本。CI 重跑可恢复未完成的 draft；已发布版本跳过重复发布。请在 Actions 和 Releases 确认实际成功结果后分享安装包。

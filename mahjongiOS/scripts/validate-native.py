@@ -3,11 +3,14 @@ from pathlib import Path
 import hashlib
 import json
 import plistlib
+import re
 import struct
 
 ROOT = Path(__file__).resolve().parents[2]
 APP = ROOT / "mahjongiOS/ios/KouDianDian"
 RESOURCES = APP / "Resources"
+PROJECT = ROOT / "mahjongiOS/ios/project.yml"
+SWIFT_SOURCES = list((APP / "Sources").glob("*.swift"))
 
 
 def require(condition, message):
@@ -43,6 +46,16 @@ require(any(item.get("filename") == "AppIcon.png" for item in icon_manifest["ima
 with (RESOURCES / "PrivacyInfo.xcprivacy").open("rb") as file:
     privacy = plistlib.load(file)
 require(privacy.get("NSPrivacyTracking") is False, "Unexpected privacy tracking setting")
-require(list((APP / "Sources").glob("*.swift")), "No native Swift sources")
+require(SWIFT_SOURCES, "No native Swift sources")
 require(list((ROOT / "mahjongiOS/ios/KouDianDianTests").glob("*.swift")), "No native tests")
-print("PASS: 34 native tile copies, rule-engine checksum, app icon, privacy manifest, Swift sources and tests")
+project = PROJECT.read_text(encoding="utf-8")
+require('iOS: "26.0"' in project and 'IPHONEOS_DEPLOYMENT_TARGET: "26.0"' in project,
+        "Native Liquid Glass app must target iOS 26.0 or newer")
+swift = "\n".join(path.read_text(encoding="utf-8") for path in SWIFT_SOURCES)
+require(".glassEffect(" in swift and "GlassEffectContainer" in swift,
+        "Native SwiftUI Liquid Glass effects must be present in app sources")
+for legacy in (".ultraThinMaterial", ".thinMaterial", "#if compiler(", "if #available(iOS 26"):
+    require(legacy not in swift, f"Legacy material/fallback code is not allowed: {legacy}")
+version_match = re.search(r'^\s+MARKETING_VERSION:\s+"?(\d+\.\d+\.\d+)"?\s*$', project, re.MULTILINE)
+require(version_match, "MARKETING_VERSION must use MAJOR.MINOR.PATCH")
+print("PASS: tile copies, rule-engine checksum, app icon, privacy manifest, iOS 26+ deployment, native Liquid Glass, version and tests")

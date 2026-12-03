@@ -20,25 +20,8 @@ struct GlassPanel<Content: View>: View {
     }
 
     var body: some View {
-        #if compiler(>=6.2)
-        if #available(iOS 26.0, *) {
-            content
-                .glassEffect(.regular.tint(Design.jade.opacity(0.24)), in: .rect(cornerRadius: radius))
-                .overlay(RoundedRectangle(cornerRadius: radius).stroke(.white.opacity(0.14), lineWidth: 0.7).allowsHitTesting(false))
-        } else {
-            fallback
-        }
-        #else
-        fallback
-        #endif
-    }
-
-    private var fallback: some View {
         content
-            .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: radius, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: radius).fill(LinearGradient(colors: [.white.opacity(0.085), .white.opacity(0.025)], startPoint: .topLeading, endPoint: .bottomTrailing)).allowsHitTesting(false))
-            .overlay(RoundedRectangle(cornerRadius: radius).stroke(.white.opacity(0.16), lineWidth: 0.8).allowsHitTesting(false))
-            .shadow(color: .black.opacity(0.18), radius: 18, x: 0, y: 12)
+            .glassEffect(.regular.tint(Design.jade.opacity(0.24)), in: .rect(cornerRadius: radius))
     }
 }
 

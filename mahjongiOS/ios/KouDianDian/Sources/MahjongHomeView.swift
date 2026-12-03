@@ -31,7 +31,7 @@ struct MahjongHomeView: View {
                 .onChange(of: activeTab) { _, tab in withAnimation(.easeInOut(duration: 0.35)) { proxy.scrollTo(tab, anchor: .top) } }
             }
             if let toastText {
-                VStack { Spacer(); Text(toastText).font(.system(size: 13, weight: .medium)).foregroundStyle(.white).padding(.horizontal, 18).padding(.vertical, 11).background(.ultraThinMaterial, in: Capsule()).overlay(Capsule().stroke(.white.opacity(0.2))).padding(.bottom, 98) }
+                VStack { Spacer(); Text(toastText).font(.system(size: 13, weight: .medium)).foregroundStyle(.white).padding(.horizontal, 18).padding(.vertical, 11).glassEffect(.regular.tint(Design.jade.opacity(0.26)), in: .capsule).padding(.bottom, 98) }
                     .transition(.move(edge: .bottom).combined(with: .opacity)).allowsHitTesting(false)
             }
         }
@@ -67,8 +67,9 @@ struct MahjongHomeView: View {
             Spacer()
             Button { Task { await store.checkForUpdates() } } label: {
                 Image(systemName: "arrow.triangle.2.circlepath").font(.system(size: 15, weight: .semibold)).foregroundStyle(Design.gold)
-                    .frame(width: 38, height: 38).background(.ultraThinMaterial, in: Circle()).overlay(Circle().stroke(.white.opacity(0.2)))
-            }.accessibilityLabel("检查云端更新")
+                    .frame(width: 38, height: 38)
+                    .glassEffect(.regular.tint(Design.jade.opacity(0.25)).interactive(), in: .circle)
+            }.buttonStyle(.plain).accessibilityLabel("检查云端更新")
         }
     }
 
@@ -105,7 +106,7 @@ struct MahjongHomeView: View {
                     Spacer()
                     Text("\(store.hand.count) / \(store.baseCount)").font(.system(size: 10, weight: .semibold, design: .rounded)).foregroundStyle(Design.gold)
                     Button { showClearConfirmation = true } label: {
-                        Image(systemName: "arrow.counterclockwise").font(.system(size: 11, weight: .semibold)).foregroundStyle(.white.opacity(0.75)).padding(7).background(.white.opacity(0.08), in: Circle())
+                        Image(systemName: "arrow.counterclockwise").font(.system(size: 11, weight: .semibold)).foregroundStyle(.white.opacity(0.75)).padding(7).glassEffect(.regular.interactive(), in: .circle)
                     }.accessibilityLabel("清空重选")
                 }
                 if store.hand.isEmpty {
@@ -147,7 +148,7 @@ struct MahjongHomeView: View {
                 HStack(spacing: 8) {
                     ForEach(store.melds) { meld in
                         HStack(spacing: 3) { Text(meld.title).font(.system(size: 8, weight: .bold)).foregroundStyle(Design.gold); ForEach(Array(meld.codes.enumerated()), id: \.offset) { _, code in TileFace(code: code, width: 24) } }
-                            .padding(6).background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 10))
+                            .padding(6).glassEffect(.regular.tint(Design.jade.opacity(0.12)), in: .rect(cornerRadius: 10))
                     }
                 }
             }
@@ -182,7 +183,7 @@ struct MahjongHomeView: View {
                                     VStack(alignment: .trailing, spacing: 2) { Text("\(max(0, wait.remaining)) 张").font(.system(size: 9, weight: .semibold)).foregroundStyle(.white); Text("活张").font(.system(size: 7)).foregroundStyle(Design.textDim) }
                                     Image(systemName: "chevron.right").font(.system(size: 8, weight: .semibold)).foregroundStyle(.white.opacity(0.4))
                                 }
-                                .padding(7).background(.white.opacity(0.045), in: RoundedRectangle(cornerRadius: 12))
+                                .padding(7).glassEffect(.regular.interactive(), in: .rect(cornerRadius: 12))
                             }.buttonStyle(.plain)
                         }
                     }
@@ -203,8 +204,8 @@ struct MahjongHomeView: View {
                     HStack {
                         Text(store.selectedTileID == nil ? "请选择要打出的牌" : "已选择一张牌").font(.system(size: 9)).foregroundStyle(Design.textDim)
                         Spacer()
-                        Button { store.confirmDiscard() } label: { Label("确认打出", systemImage: "arrow.up.right").font(.system(size: 10, weight: .bold)).foregroundStyle(Design.forest).padding(.horizontal, 13).padding(.vertical, 9).background(Design.gold.gradient, in: Capsule()) }
-                            .disabled(store.selectedTileID == nil).opacity(store.selectedTileID == nil ? 0.48 : 1)
+                        Button { store.confirmDiscard() } label: { Label("确认打出", systemImage: "arrow.up.right").font(.system(size: 10, weight: .bold)).foregroundStyle(Design.forest).padding(.horizontal, 13).padding(.vertical, 9).glassEffect(.regular.tint(Design.gold.opacity(0.34)).interactive(), in: .capsule) }
+                            .buttonStyle(.plain).disabled(store.selectedTileID == nil).opacity(store.selectedTileID == nil ? 0.48 : 1)
                     }.padding(.top, 2)
                 }
                 if store.canUndo {
@@ -220,7 +221,7 @@ struct MahjongHomeView: View {
                 Text(pattern.label).font(.system(size: 11, weight: .bold)).foregroundStyle(Design.gold)
                 Text(pattern.detail).font(.system(size: 10)).foregroundStyle(.white.opacity(0.88)).fixedSize(horizontal: false, vertical: true)
                 if let use = pattern.winUseText { Text(use).font(.system(size: 8)).foregroundStyle(Design.textDim) }
-            }.padding(9).frame(maxWidth: .infinity, alignment: .leading).background(.white.opacity(0.055), in: RoundedRectangle(cornerRadius: 12))
+            }.padding(9).frame(maxWidth: .infinity, alignment: .leading).glassEffect(.regular.tint(Design.jade.opacity(0.12)), in: .rect(cornerRadius: 12))
         }
     }
 
@@ -291,12 +292,12 @@ struct MahjongHomeView: View {
                 }
                 HStack(spacing: 9) {
                     Button { Task { await store.checkForUpdates() } } label: {
-                        Label(store.isCheckingUpdate ? "检查中…" : "检查更新", systemImage: "arrow.triangle.2.circlepath").font(.system(size: 10, weight: .semibold)).foregroundStyle(.white).padding(.horizontal, 13).padding(.vertical, 9).background(.white.opacity(0.09), in: Capsule()).overlay(Capsule().stroke(.white.opacity(0.14)))
-                    }.disabled(store.isCheckingUpdate || store.isDownloadingIPA)
+                        Label(store.isCheckingUpdate ? "检查中…" : "检查更新", systemImage: "arrow.triangle.2.circlepath").font(.system(size: 10, weight: .semibold)).foregroundStyle(.white).padding(.horizontal, 13).padding(.vertical, 9).glassEffect(.regular.interactive(), in: .capsule)
+                    }.buttonStyle(.plain).disabled(store.isCheckingUpdate || store.isDownloadingIPA)
                     if store.updateAvailable, store.latestRelease?.assets.contains(where: { $0.name.lowercased().hasSuffix(".ipa") }) == true {
                         Button { Task { await store.downloadLatestIPA() } } label: {
-                            Label(store.isDownloadingIPA ? "正在下载…" : "下载并分享到 LCSIgn", systemImage: "square.and.arrow.up").font(.system(size: 10, weight: .bold)).foregroundStyle(Design.forest).padding(.horizontal, 13).padding(.vertical, 9).background(Design.gold.gradient, in: Capsule())
-                        }.disabled(store.isDownloadingIPA)
+                            Label(store.isDownloadingIPA ? "正在下载…" : "下载并分享到 LCSIgn", systemImage: "square.and.arrow.up").font(.system(size: 10, weight: .bold)).foregroundStyle(Design.forest).padding(.horizontal, 13).padding(.vertical, 9).glassEffect(.regular.tint(Design.gold.opacity(0.34)).interactive(), in: .capsule)
+                        }.buttonStyle(.plain).disabled(store.isDownloadingIPA)
                     }
                     Spacer(minLength: 0)
                     if let url = store.latestRelease?.htmlUrl { Link(destination: url) { Image(systemName: "arrow.up.right.square").font(.system(size: 13)).foregroundStyle(Design.textDim) } }
@@ -308,13 +309,18 @@ struct MahjongHomeView: View {
     }
 
     private var tabBar: some View {
-        HStack(spacing: 0) {
-            tabButton(title: "牌局", icon: "suit.spade.fill", index: 0)
-            tabButton(title: "选牌", icon: "square.grid.3x3.fill", index: 1)
-            tabButton(title: "更新", icon: "arrow.down.circle.fill", index: 2)
+        GlassEffectContainer(spacing: 9) {
+            HStack(spacing: 8) {
+                tabButton(title: "牌局", icon: "suit.spade.fill", index: 0)
+                tabButton(title: "选牌", icon: "square.grid.3x3.fill", index: 1)
+                tabButton(title: "更新", icon: "arrow.down.circle.fill", index: 2)
+            }
+            .padding(7)
+            .glassEffect(.regular.tint(Design.jade.opacity(0.24)), in: .capsule)
         }
-        .padding(.top, 10).padding(.bottom, 6).background(.ultraThinMaterial)
-        .overlay(alignment: .top) { Rectangle().fill(.white.opacity(0.12)).frame(height: 0.6) }
+        .padding(.horizontal, 20)
+        .padding(.top, 8)
+        .padding(.bottom, 5)
     }
 
     private func tabButton(title: String, icon: String, index: Int) -> some View {
@@ -322,8 +328,17 @@ struct MahjongHomeView: View {
             VStack(spacing: 4) {
                 Image(systemName: icon).font(.system(size: 15, weight: .semibold))
                 Text(title).font(.system(size: 8, weight: .medium))
-            }.foregroundStyle(activeTab == index ? Design.gold : Design.textDim).frame(maxWidth: .infinity).contentShape(Rectangle())
-        }.buttonStyle(.plain)
+            }
+            .foregroundStyle(activeTab == index ? Design.gold : Design.textDim)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 7)
+            .contentShape(Capsule())
+            .glassEffect(
+                .regular.tint(activeTab == index ? Design.gold.opacity(0.22) : Design.jade.opacity(0.08)).interactive(),
+                in: .capsule
+            )
+        }
+        .buttonStyle(.plain)
     }
 
     private var footer: some View {
