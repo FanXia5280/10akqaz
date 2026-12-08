@@ -1,5 +1,7 @@
 # iOS 静态交付记录
 
+后续集成验证：2026-12-08，[GitHub CI #6](https://github.com/FanXia5280/10akqaz/actions/runs/48010462659) 已使用 Xcode 26 成功完成 Release 编译、类型检查、iPhoneOS 归档、IPA 打包及归档 plist 更新仓库校验。该版本也已改为每次冷启动检查更新，持续前台时每 12 小时复查，并只识别 GlassDrop IPA。以下是实施分支冻结时的原始静态审查记录；其中尚待编译的事项已由这次 CI 验证，签名安装与真机运行项目仍待验证。
+
 本分支已完成 `task-1` 的 iOS 源码恢复与静态修补，写入范围仅为 `ios/`。环境为 Windows，没有 Swift 编译器、Xcode、iOS SDK 或 XcodeGen；**没有运行 xcodebuild，没有完成 Swift 类型检查、模拟器启动或 iPhone 实机联调**。源码与配置可以交给 macOS CI 实编译。
 
 现有目录恢复时实际包含 7 个 Swift 文件，而交接记录写了 8 个；已复用全部原有文件并增加 [FileIO.swift](GlassDrop/FileIO.swift)，现在共 8 个 Swift 文件。修复了交接中断留下的 `activeUploadCount` / `launchQueuedUploads()` 缺失声明。

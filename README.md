@@ -72,4 +72,4 @@ docs/TESTING.md          验证记录、运行方法和首版限制
 - iPhone 上传单个文件上限 4 GiB，最多四个上传会话。接收目录同名文件会编号保存。
 - 如果上传刚创建时断网，远端可能保留尚未拿到 ID 的临时任务。可以在 Windows 接收列表取消，或忘记设备后重新配对释放槽位；详见 `docs/TESTING.md`。
 - 文件只在本地局域网传输。更新检查是唯一必要的外网请求；没有中继服务器或账号登录。
-- Windows 测试程序未做商业代码签名；iOS IPA 需要你自己的有效签名。当前 Windows 环境无法运行 Xcode，iOS 实际编译及真机互传需要 GitHub 构建和你签名后的 iPhone 验证。
+- Windows 测试程序未做商业代码签名；iOS IPA 需要你自己的有效签名。iOS 已通过 GitHub Xcode 26 编译、归档和 IPA 打包；签名安装后的 iPhone 真机互传仍需验证。

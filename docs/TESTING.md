@@ -5,8 +5,8 @@
 - Windows x64 EXE 已在本机使用 Zig C++17、`-O2` 编译并链接为 GUI 子系统。程序不显示控制台窗口，只依赖 Windows 系统 DLL，无需额外安装 Qt、OpenSSL 或 C++ 运行库。
 - Windows 真实窗口启动、发送/接收/设备/设置四页切换、页面渲染和正常关闭均通过检查。截图为 [主窗口](windows-preview.png)、[接收页](windows-receive.png)、[设备页](windows-devices.png)、[设置页](windows-settings.png)。启动脚本等待本进程的 `GlassDrop.Window` 窗口，避免把证书初始化期间的 input-idle 误判为启动完成。
 - HTTPS 传输核心已完成本机真实 TLS 回归；完整通过记录见 [windows-transfer-test.log](windows-transfer-test.log)。测试客户端为 Python，**尚未完成 iPhone 与 Windows 的真机联调**。
-- iOS 的 8 个 Swift 源文件、官方 Liquid Glass API 调用、网络保护位置、plist 和图标结构检查通过。检查不是 Swift 编译器；本机没有 Xcode/iOS SDK，**没有完成 Swift 类型检查、iOS 归档或 IPA 构建**。详细记录见 [iOS 静态审查](../ios/STATIC_REVIEW.md)。
-- GitHub Actions 配置已通过 YAML 解析、6 段 Bash 语法检查及 3 段内嵌 Python 语法检查。工作流仅构建 iOS；实际 Xcode 26 编译与 GitHub Release 发布需要推送仓库后执行。
+- iOS 的 8 个 Swift 源文件已在 GitHub macOS CI 使用 Xcode 26 成功完成 Swift 类型检查、Release 编译、iPhoneOS 归档和未签名 IPA 打包。首个成功运行见 [CI #6](https://github.com/FanXia5280/10akqaz/actions/runs/48010462659)；实际归档的版本、可执行文件及 GitHub 更新仓库校验均通过。**尚未完成 iPhone 签名安装及真机互传**。源码静态审查记录见 [iOS 静态审查](../ios/STATIC_REVIEW.md)。
+- GitHub Actions 配置已通过 YAML 解析、6 段 Bash 语法检查及 3 段内嵌 Python 语法检查，并已完成实际云构建。工作流仅构建 iOS；Windows EXE 在本机编译。
 
 ## 已通过的 HTTPS 回归
 
@@ -52,7 +52,7 @@ CI 自动从当前仓库注入 `GLASSDROP_GITHUB_OWNER/REPO`，并从版本标�
 
 推送 `main` 或手动运行工作流会上传未签名 IPA artifact；推送 `v0.1.0` 等正式标签会附加发布到 GitHub Release。IPA 需由用户自行签名安装。更新查询使用公开仓库的正式 Release，每次冷启动检查，持续使用时每 12 小时在应用前台复查，也支持手动检查；只提供新版提醒和下载入口。
 
-首次实际 CI 仍需确认 Swift 6 并发类型检查、PhotosPicker/FileRepresentation、URLSession 委托签名、Liquid Glass、资产编译及归档。用户签名后，需在同一局域网真机验证配对指纹、文件/照片/视频双向传输、断网续传、后台暂停、取消、Files 保存和真实 Release 更新检测。
+实际 CI 已通过 Swift 6 类型检查、PhotosPicker/FileRepresentation、URLSession 委托、Liquid Glass、资产编译及归档。用户签名后，仍需在同一局域网真机验证配对指纹、文件/照片/视频双向传输、断网续传、后台暂停、取消、Files 保存和真实 Release 更新检测。
 
 ## 首版边界
 
