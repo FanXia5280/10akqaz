@@ -20,7 +20,7 @@
 
 后续配对凭据会保留。Windows IP 变化时，在 iPhone「连接 / 更新 IP」中修改地址；证书仍必须与保存的指纹匹配。
 
-如果防火墙提示没有出现，可在 Windows 设置中允许 GlassDrop 通过专用网络；测试包还带有可选 `allow-private-network.ps1`，可在管理员 PowerShell 手动执行。它只允许当前子网通过专用网络连接 TCP 39875。应用本身不要求管理员权限。
+如果防火墙提示没有出现，系统可能关闭了通知，此时服务在电脑本机正常也不能保证 iPhone 能访问。可在 Windows 设置中允许 GlassDrop 通过专用网络；或在测试包目录打开管理员 PowerShell，运行 `powershell -ExecutionPolicy Bypass -File .\allow-private-network.ps1`。该脚本只允许当前子网通过专用网络访问当前 EXE 的 TCP 39875，重新移动 EXE 后需再次运行以更新路径。应用日常运行不要求管理员权限。
 
 ## iOS 通过 GitHub 构建 IPA
 

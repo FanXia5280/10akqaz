@@ -115,7 +115,7 @@ final class TransferStore {
         defer { connectionBusy = false }
         do {
             let endpoint = try enteredEndpoint()
-            connectionMessage = "正在获取 Windows 的证书指纹…"
+            connectionMessage = "正在连接 \(endpoint.host):\(endpoint.port)，获取证书指纹…"
             let fingerprint = try await LANClient.probe(endpoint)
             candidate = CertificateCandidate(endpoint: endpoint, fingerprint: fingerprint)
             connectionMessage = "请逐组核对下方指纹与 Windows「设备/配对」中显示的 SHA-256 指纹。"

@@ -254,6 +254,11 @@ private struct TransferCard: View {
 private struct ConnectionView: View {
     @Bindable var store: TransferStore
     @State private var showForget = false
+    @FocusState private var focusedField: InputField?
+
+    private enum InputField: Hashable {
+        case host, port, pairingCode, deviceName
+    }
 
     var body: some View {
         ScrollView {
@@ -274,7 +279,10 @@ private struct ConnectionView: View {
                                 Label(computer.name, systemImage: "desktopcomputer").font(.title3.bold())
                                 Text("已保存在 Keychain 中的可信设备").font(.caption).foregroundStyle(.secondary)
                                 addressInputs
-                                Button { Task { await store.updateAddressAndReconnect() } } label: {
+                                Button {
+                                    focusedField = nil
+                                    Task { await store.updateAddressAndReconnect() }
+                                } label: {
                                     Label(store.connectionBusy ? "正在连接…" : "连接 / 更新 IP", systemImage: "link")
                                         .frame(maxWidth: .infinity)
                                 }.buttonStyle(.glassProminent).disabled(store.connectionBusy)
@@ -293,7 +301,10 @@ private struct ConnectionView: View {
                             VStack(alignment: .leading, spacing: 16) {
                                 Text("1. 输入 Windows 地址").font(.headline)
                                 addressInputs
-                                Button { Task { await store.inspectCertificate() } } label: {
+                                Button {
+                                    focusedField = nil
+                                    Task { await store.inspectCertificate() }
+                                } label: {
                                     HStack {
                                         if store.connectionBusy { ProgressView() }
                                         Text(store.connectionBusy ? "正在连接…" : "获取证书指纹")
@@ -318,11 +329,27 @@ private struct ConnectionView: View {
                             GlassCard {
                                 VStack(alignment: .leading, spacing: 16) {
                                     Text("3. 输入配对码").font(.headline)
-                                    TextField("Windows 上的 6 位配对码", text: $store.pairingCode)
-                                        .keyboardType(.numberPad).textContentType(.oneTimeCode)
-                                        .font(.title2.monospacedDigit()).textFieldStyle(.roundedBorder)
-                                    TextField("本机名称", text: $store.deviceName).textFieldStyle(.roundedBorder)
-                                    Button { Task { await store.pair() } } label: {
+                                    connectionInput("配对码", systemImage: "key", field: .pairingCode) {
+                                        TextField("6 位数字", text: $store.pairingCode)
+                                            .keyboardType(.numberPad).textContentType(.oneTimeCode)
+                                            .font(.title2.monospacedDigit()).textFieldStyle(.plain)
+                                            .focused($focusedField, equals: .pairingCode)
+                                            .accessibilityLabel("配对码")
+                                    }
+                                    .disabled(store.connectionBusy)
+                                    connectionInput("本机名称", systemImage: "iphone", field: .deviceName) {
+                                        TextField("例如 我的 iPhone", text: $store.deviceName)
+                                            .font(.body).textFieldStyle(.plain)
+                                            .submitLabel(.done)
+                                            .focused($focusedField, equals: .deviceName)
+                                            .onSubmit { focusedField = nil }
+                                            .accessibilityLabel("本机名称")
+                                    }
+                                    .disabled(store.connectionBusy)
+                                    Button {
+                                        focusedField = nil
+                                        Task { await store.pair() }
+                                    } label: {
                                         Label(store.connectionBusy ? "等待 Windows 确认…" : "请求安全配对", systemImage: "checkmark.shield")
                                             .frame(maxWidth: .infinity)
                                     }.buttonStyle(.glassProminent)
@@ -336,7 +363,7 @@ private struct ConnectionView: View {
                     GlassCard {
                         VStack(alignment: .leading, spacing: 10) {
                             Text("连接提示").font(.headline)
-                            Text("• Windows 程序需要允许专用网络的防火墙访问。\n• iPhone 设置 → 隐私与安全性 → 本地网络，允许 GlassDrop。\n• 请使用 Windows 显示的 IPv4；首版支持手动连接，避免自签应用对组播权限的依赖。\n• 不需要微信或登录任何账号。")
+                            Text("• 在 Windows 防火墙中允许 GlassDrop 访问专用网络；通知关闭时可能不会弹窗。\n• 在 iPhone「设置 → 隐私与安全性 → 本地网络」中允许 GlassDrop。\n• 使用 Windows 当前显示的 IPv4 地址和端口。")
                                 .font(.footnote).foregroundStyle(.secondary)
                         }
                     }
@@ -345,6 +372,18 @@ private struct ConnectionView: View {
         }
         .background { GlassBackground() }
         .navigationTitle("连接")
+        .scrollDismissesKeyboard(.interactively)
+        .toolbar {
+            ToolbarItemGroup(placement: .keyboard) {
+                Spacer()
+                Button("完成") { focusedField = nil }
+                    .fontWeight(.semibold)
+            }
+        }
+        .onChange(of: store.connectionBusy) { _, busy in
+            if busy { focusedField = nil }
+        }
+        .onDisappear { focusedField = nil }
         .confirmationDialog("撤销与 Windows 的配对？", isPresented: $showForget, titleVisibility: .visible) {
             Button("撤销并删除", role: .destructive) { Task { await store.forgetComputer(revoke: true) } }
             Button("仅删除本机记录", role: .destructive) { Task { await store.forgetComputer(revoke: false) } }
@@ -353,17 +392,60 @@ private struct ConnectionView: View {
     }
 
     private var addressInputs: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            TextField("Windows IPv4 或 IP:端口", text: $store.hostInput)
-                .keyboardType(.decimalPad).textInputAutocapitalization(.never).autocorrectionDisabled()
-                .textFieldStyle(.roundedBorder)
-            HStack {
-                Text("端口").font(.subheadline).foregroundStyle(.secondary)
-                TextField("39875", text: $store.portInput).keyboardType(.numberPad).textFieldStyle(.roundedBorder)
-                    .frame(maxWidth: 140)
-                Spacer()
+        VStack(alignment: .leading, spacing: 12) {
+            connectionInput("Windows 地址", systemImage: "desktopcomputer", field: .host) {
+                TextField("例如 192.168.1.8", text: $store.hostInput)
+                    .keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
+                    .font(.body.monospaced()).textFieldStyle(.plain)
+                    .submitLabel(.next)
+                    .focused($focusedField, equals: .host)
+                    .onSubmit { focusedField = .port }
+                    .accessibilityLabel("Windows 地址")
+                    .accessibilityHint("可输入 IPv4 地址，或粘贴包含端口的地址")
             }
+            connectionInput("端口", systemImage: "number", field: .port) {
+                TextField("39875", text: $store.portInput)
+                    .keyboardType(.numberPad)
+                    .font(.body.monospacedDigit()).textFieldStyle(.plain)
+                    .focused($focusedField, equals: .port)
+                    .accessibilityLabel("端口")
+                    .accessibilityHint("默认 39875，可按 Windows 显示的端口修改")
+            }
+            Text("可直接粘贴 IP:端口。端口默认 39875，也可修改。")
+                .font(.caption).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 4)
         }.disabled(store.connectionBusy)
+    }
+
+    private func connectionInput<Content: View>(
+        _ title: String,
+        systemImage: String,
+        field: InputField,
+        @ViewBuilder content: () -> Content
+    ) -> some View {
+        let isFocused = focusedField == field
+        return VStack(alignment: .leading, spacing: 6) {
+            Label(title, systemImage: systemImage)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(isFocused ? Color.accentColor : Color.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityHidden(true)
+            content()
+                .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .background(.background.opacity(isFocused ? 0.8 : 0.55), in: .rect(cornerRadius: 18))
+        .overlay {
+            RoundedRectangle(cornerRadius: 18)
+                .strokeBorder(isFocused ? Color.accentColor.opacity(0.8) : Color.primary.opacity(0.07),
+                              lineWidth: isFocused ? 1.5 : 1)
+                .allowsHitTesting(false)
+        }
+        .contentShape(.rect(cornerRadius: 18))
+        .simultaneousGesture(TapGesture().onEnded { focusedField = field })
+        .animation(.easeInOut(duration: 0.15), value: isFocused)
     }
 }
 

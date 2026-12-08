@@ -143,7 +143,7 @@ final class LANClient: Sendable {
         catch {
             if Task.isCancelled { throw CancellationError() }
             if let fingerprint = trust.observedFingerprint { return fingerprint }
-            throw GlassError.certificateUnavailable
+            throw CertificateProbeFailure(error, host: endpoint.host, port: endpoint.port)
         }
         // Probe mode must never authenticate or obtain application data.
         throw GlassError.certificateUnavailable

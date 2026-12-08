@@ -44,6 +44,14 @@ jobs:
           xcodebuild -version
           xcodebuild -showsdks
 
+      - name: Test connection diagnostics
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p build
+          xcrun swiftc -swift-version 6 ios/GlassDrop/Models.swift ios/Tests/ConnectionDiagnosticsTests.swift -o build/connection-diagnostics-tests 2>&1 | tee build/connection-diagnostics.log
+          build/connection-diagnostics-tests | tee -a build/connection-diagnostics.log
+
       - name: Generate the Xcode project
         working-directory: ios
         shell: bash
@@ -63,7 +71,7 @@ jobs:
           set -euo pipefail
           owner="${REPOSITORY%%/*}"
           repository="${REPOSITORY#*/}"
-          version="0.1.0"
+          version="0.1.1"
           if [ "$REF_TYPE" = tag ]; then
             version="${REF_NAME#v}"
             if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
@@ -121,7 +129,7 @@ jobs:
           with path.open('rb') as stream:
               info = plistlib.load(stream)
           owner, repository = os.environ['REPOSITORY'].split('/', 1)
-          version = os.environ['REF_NAME'][1:] if os.environ['REF_TYPE'] == 'tag' else '0.1.0'
+          version = os.environ['REF_NAME'][1:] if os.environ['REF_TYPE'] == 'tag' else '0.1.1'
           expected = {
               'CFBundleIdentifier': 'com.glassdrop.app',
               'CFBundleExecutable': 'GlassDrop',
@@ -142,6 +150,33 @@ jobs:
           (cd build/package && /usr/bin/zip -qry ../GlassDrop-unsigned.ipa Payload)
           (cd build && shasum -a 256 GlassDrop-unsigned.ipa > SHA256SUMS.txt)
 
+      - name: Render connection screen in iOS Simulator
+        if: startsWith(github.ref, 'refs/tags/v')
+        continue-on-error: true
+        timeout-minutes: 10
+        shell: bash
+        run: |
+          set -euo pipefail
+          device="$(python3 - <<'PY'
+          import json, subprocess
+          result = subprocess.run(['xcrun', 'simctl', 'list', 'devices', 'available', '--json'], check=True, capture_output=True, text=True)
+          groups = json.loads(result.stdout)['devices']
+          phones = [device for runtime, devices in groups.items() if '.iOS-26-' in runtime for device in devices if 'iPhone' in device['name']]
+          if not phones:
+              raise SystemExit('No available iOS 26 iPhone Simulator runtime.')
+          selected = next((device for device in phones if device['name'] == 'iPhone 17 Pro'), phones[0])
+          print(selected['udid'])
+          PY
+          )"
+          xcodebuild build -project ios/GlassDrop.xcodeproj -scheme GlassDrop -configuration Debug -sdk iphonesimulator -destination "id=$device" -derivedDataPath "$PWD/build/Simulator" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO | tee build/simulator.log
+          if ! xcrun simctl list devices booted | grep -q "$device"; then xcrun simctl boot "$device"; fi
+          xcrun simctl bootstatus "$device" -b
+          xcrun simctl status_bar "$device" override --time '9:41' --dataNetwork wifi --wifiMode active --wifiBars 3 --batteryState charged --batteryLevel 100
+          xcrun simctl install "$device" build/Simulator/Build/Products/Debug-iphonesimulator/GlassDrop.app
+          xcrun simctl launch "$device" com.glassdrop.app -lastHost 192.168.3.9 -lastPort 39875
+          sleep 4
+          xcrun simctl io "$device" screenshot build/GlassDrop-iPhone-connection.png
+
       - name: Upload unsigned IPA
         uses: actions/upload-artifact@v4
         with:
@@ -149,6 +184,7 @@ jobs:
           path: |
             build/GlassDrop-unsigned.ipa
             build/SHA256SUMS.txt
+            build/GlassDrop-iPhone-connection.png
           if-no-files-found: error
           retention-days: 30
 
@@ -157,7 +193,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: GlassDrop-iOS-build-log
-          path: build/xcodebuild.log
+          path: build/*.log
           if-no-files-found: ignore
           retention-days: 14
 
@@ -184,4 +220,7 @@ jobs:
             gh release create "$TAG" --repo "$REPOSITORY" --title "GlassDrop $TAG" --notes 'iOS 26+ native Liquid Glass. Download GlassDrop-unsigned.ipa and sign it with your own certificate before installation. LAN transfers require GlassDrop for Windows on the same local network. The app checks this repository for future stable releases.'
           fi
           gh release upload "$TAG" release/GlassDrop-unsigned.ipa release/SHA256SUMS.txt --repo "$REPOSITORY" --clobber
+          if [ -f release/GlassDrop-iPhone-connection.png ]; then
+            gh release upload "$TAG" release/GlassDrop-iPhone-connection.png --repo "$REPOSITORY" --clobber
+          fi
           gh release edit "$TAG" --repo "$REPOSITORY" --latest

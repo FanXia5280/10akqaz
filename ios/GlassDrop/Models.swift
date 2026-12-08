@@ -123,6 +123,42 @@ func sizeText(_ bytes: UInt64) -> String {
     ByteCountFormatter.string(fromByteCount: Int64(clamping: bytes), countStyle: .file)
 }
 
+/// Keep the original connection failure instead of disguising every failure as a missing certificate.
+struct CertificateProbeFailure: LocalizedError, Sendable {
+    let errorDescription: String?
+
+    init(_ error: Error, host: String, port: Int) {
+        let failure = error as NSError
+        let address = "\(host):\(port)"
+        guard failure.domain == NSURLErrorDomain else {
+            errorDescription = "连接 \(address) 失败：\(failure.localizedDescription)（\(failure.domain) / \(failure.code)）"
+            return
+        }
+        let code = URLError.Code(rawValue: failure.code)
+        let hint: String
+        switch code {
+        case .timedOut:
+            hint = "连接 \(address) 超时。请在 Windows 防火墙中允许 GlassDrop 通过专用网络，并确认两台设备不在访客 Wi-Fi 或隔离网络。"
+        case .cannotConnectToHost:
+            hint = "无法连接 \(address)。请保持 Windows 程序打开，核对端口，并允许 GlassDrop 的专用网络防火墙访问。"
+        case .notConnectedToInternet, .dataNotAllowed:
+            hint = "iPhone 当前无法访问局域网。请在系统设置中允许 GlassDrop 的「本地网络」，连接与电脑互通的 Wi-Fi；如使用 VPN，请检查它是否阻止局域网访问。"
+        case .networkConnectionLost:
+            hint = "与 \(address) 的连接中断，请保持 Wi-Fi 连接和 Windows 程序运行后重试。"
+        case .cannotFindHost, .dnsLookupFailed:
+            hint = "未找到 \(address)，请复制 Windows 显示的局域网 IPv4 地址。"
+        case .appTransportSecurityRequiresSecureConnection, .secureConnectionFailed,
+             .serverCertificateUntrusted, .serverCertificateHasBadDate,
+             .serverCertificateHasUnknownRoot, .serverCertificateNotYetValid,
+             .clientCertificateRejected, .clientCertificateRequired:
+            hint = "\(address) 的加密握手未完成，尚未收到可核对的证书。请检查两端的系统日期，并将此错误码用于排查。"
+        default:
+            hint = "连接 \(address) 失败：\(failure.localizedDescription)"
+        }
+        errorDescription = "\(hint)（网络错误 \(failure.code)）"
+    }
+}
+
 func friendlyError(_ error: Error) -> String {
     if error is CancellationError || (error as NSError).code == NSURLErrorCancelled { return "传输已暂停，可点击重试。" }
     if let urlError = error as? URLError {

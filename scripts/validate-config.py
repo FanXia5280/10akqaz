@@ -46,7 +46,7 @@ for job_name, job in workflow['jobs'].items():
         for block in re.findall(r"python3\b[^\n]*<<'PY'\n(.*?)\nPY(?:\n|$)", step['run'], re.S):
             ast.parse(block, filename=f'{job_name}-{index}-embedded.py')
             python_count += 1
-assert python_count == 3, 'Expected Xcode selection, compiler annotations and archive metadata Python checks'
+assert python_count == 4, 'Expected Xcode selection, compiler annotations, archive metadata and Simulator selection Python checks'
 print(f'PASS: bash -n on all {count} embedded CI scripts')
 print(f'PASS: Python syntax for all {python_count} embedded CI checks')
 print('iOS Swift compilation still requires Xcode 26 on macOS / GitHub Actions.')
