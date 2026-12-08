@@ -8,6 +8,10 @@
 
 修复版保留探测失败的原始 URL 错误，分别提示超时/防火墙、拒绝连接、局域网权限/Wi-Fi 和 TLS 握手问题，不再统一吞成「未获取到证书」。证书探测仍先读取指纹并取消认证，未核对前不会信任证书或发送配对信息。CI 新增以真实 Foundation 错误值运行的诊断回归。连接页地址、端口、配对码和设备名称采用协调的原生玻璃输入样式。
 
+[0.1.1 正式版](https://github.com/FanXia5280/10akqaz/releases/tag/v0.1.1) 已发布。实际 [CI #9](https://github.com/FanXia5280/10akqaz/actions/runs/48013687111) 的 Foundation 连接诊断回归、iPhoneOS Release 归档、未签名 IPA 打包、iOS 26 iPhone 模拟器编译/启动/截图及 Release 上传均通过。已检查[模拟器连接页截图](https://github.com/FanXia5280/10akqaz/releases/download/v0.1.1/GlassDrop-iPhone-connection.png)，确认地址、端口、说明及按钮正常显示；大字体、深色模式、键盘交互与真机连接仍待用户复测。
+
+已下载公开 IPA 并核验发布资产 digest、SHA-256 清单、ZIP CRC、原生可执行文件及实际归档元数据：版本 `0.1.1`、build `9`、最低 iOS `26.0`、更新仓库 `FanXia5280/10akqaz`；GitHub `/releases/latest` 已指向此版本。IPA SHA-256：`0952ab9e675524cf31e5ab94c38db470e6d329162364f69235fb6d8f0445b997`。当前运行程序的精确路径与防火墙规则路径一致，Private / LocalSubnet / TCP 39875 入站允许规则已启用。
+
 以下为 0.1.0 基线验证记录。
 
 ## 当前交付状态
