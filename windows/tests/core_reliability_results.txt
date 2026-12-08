@@ -1,0 +1,41 @@
+Windows core reliability validation — 2026-12-08
+Compiler: .tools/zig/package/zig.exe (0.14.0-dev.2456+a68119f8f)
+
+Final optimized objects: windows/build/core.o (3479119 bytes), windows/build/tls.o (258300 bytes)
+Both compile commands returned exit 0 without diagnostics:
+.tools\zig\package\zig.exe c++ -std=c++17 -O2 -target x86_64-windows-gnu -DUNICODE -D_UNICODE -D_WIN32_WINNT=0x0a00 -Iwindows\src -Iwindows\third_party -c windows\src\core.cpp -o windows\build\core.o
+.tools\zig\package\zig.exe c++ -std=c++17 -O2 -target x86_64-windows-gnu -DUNICODE -D_UNICODE -D_WIN32_WINNT=0x0a00 -Iwindows\src -c windows\src\tls.cpp -o windows\build\tls.o
+
+Build HTTPS test host:
+.tools\zig\package\zig.exe c++ -std=c++17 -O2 -municode -target x86_64-windows-gnu -DUNICODE -D_UNICODE -D_WIN32_WINNT=0x0a00 windows\third_party\core_reliability_test.cpp windows\src\tls.cpp -lws2_32 -lsecur32 -lcrypt32 -lbcrypt -liphlpapi -lshell32 -lole32 -luuid -ladvapi32 -o windows\build\core-reliability-test.exe
+Run with Python 3:
+python windows\third_party\core_reliability_test.py
+Test port: 127.0.0.1:43975. Harness auto-approval only for 127.0.0.1 peers; other pair requests are rejected.
+The test client disables CA verification only for its isolated local Schannel server; this is not product client behavior.
+
+Latest run: exit 0, isolated data windows/build/core-test-1796709987
+PASS manual and expired pairing codes rotate as six decimal digits
+PASS pairing and snapshot device name
+PASS four occupied upload slots released by token revocation and new pairing
+PASS 20 invalid filenames and explicit 4 GiB limit
+PASS same-offset race, concurrent idempotent complete, no overwrite, completed delete preserves file
+PASS five concurrent complete/cancel races
+PASS stop/start preserves certificate, deviceId, DPAPI token and device name
+PASS 40 poll connections reclaimed
+PASS 16-session admission limit and raw handshake connection cleanup
+PASS download progress and GUI cancel terminate stream and reject later GET
+PASS forget revokes token and interrupts active download
+Measured active-download stop seconds: 3.031 (bounded by 3000ms socket send timeout)
+PASS active-download stop joins promptly and restart accepts persisted token
+PASS all HTTPS reliability checks passed
+
+Additional fixes discovered through live checks:
+- '/complete' suffix length corrected from 8 to 9; otherwise every completion request returned 404.
+- Schannel returned SEC_E_NO_CREDENTIALS with the original NO_PERSIST_KEY PFX import (also failed when preferring CNG with NO_PERSIST_KEY). Current user-scoped persisted CNG import works, including stop/start and process restart; the PFX remains protected by current-user DPAPI.
+- SHA256 file buffer moved from a 1MiB stack array to heap storage for Windows worker stacks.
+- Revocation/forget now clear unfinished owner uploads under the same per-upload lock, releasing staging slots.
+- Missing/cancelled outgoing acknowledgement returns 404; actual hash mismatch returns 400.
+- Credential snapshots and DPAPI writes serialize with tokenIo; old snapshots cannot overwrite revocation.
+- Forget increments trustGeneration to deny an already-approved pairing request that has not issued its token.
+
+The lead is adding Range/whole-download SHA256/ACK, multi-block offset resume, and incorrect upload SHA regression checks using the same harness. Those additional cases were not run in this branch's suite.

@@ -1,8 +1,0 @@
-<view class="mahjong-tile tile--{{size}} {{disabled ? 'tile--disabled' : ''}}">
-  <view class="tile-back"></view>
-  <view class="tile-edge"></view>
-  <view class="tile-face">
-    <image class="tile-image" src="/assets/tiles/{{code}}.png" mode="aspectFit" show-menu-by-longpress="{{false}}"></image>
-    <view class="tile-shine"></view>
-  </view>
-</view>

@@ -1,105 +1,187 @@
-name: iOS native build
+name: Build iOS IPA
 
 on:
+  workflow_dispatch:
   push:
     branches: [main]
-    tags: ["v*"]
-  workflow_dispatch:
+    tags: ['v*']
+    paths:
+      - 'ios/**'
+      - '.github/workflows/ios.yml'
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: ios-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  build-unsigned-ipa:
-    runs-on: macos-26
-    timeout-minutes: 50
+  build:
+    runs-on: macos-15
+    timeout-minutes: 40
     steps:
-      - name: Check out source
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
-      - name: Verify Xcode toolchain
-        run: |
-          xcodebuild -version
-          swift --version
-
-      - name: Install XcodeGen
-        run: brew install xcodegen
-
-      - name: Run existing Mahjong algorithm regression
-        run: node tests/mahjong.test.js
-
-      - name: Run native simulator tests
-        id: native-tests
-        continue-on-error: true
-        run: bash mahjongiOS/scripts/test-native.sh
-
-      - name: Report native test result
-        if: steps.native-tests.outcome != 'success'
-        run: |
-          echo "Native simulator tests failed; preserving results and continuing to unsigned IPA archive."
-          echo "Open the uploaded native-test-results artifact for XCTest diagnostics."
-
-      - name: Upload native test results and screenshot
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: native-test-results-${{ github.run_number }}-${{ github.run_attempt }}
-          path: |
-            mahjongiOS/dist/native-tests.xcresult
-            mahjongiOS/dist/native-launch.png
-          if-no-files-found: warn
-          retention-days: 14
-
-      - name: Build unsigned native IPA
-        if: always()
-        id: build
+      - name: Select an installed Xcode with iOS 26 SDK
         shell: bash
         run: |
-          VERSION="$(awk '/MARKETING_VERSION:/ { print $2; exit }' mahjongiOS/ios/project.yml)"
-          if [[ "$GITHUB_REF_TYPE" == "tag" && "${GITHUB_REF_NAME#v}" != "$VERSION" ]]; then
-            echo "Release tag must match MARKETING_VERSION in ios/project.yml." >&2
+          set -euo pipefail
+          selected="$(python3 - <<'PY'
+          import glob, os, re
+          paths = glob.glob('/Applications/Xcode_26*.app')
+          def version(path):
+              return tuple(int(x) for x in re.findall(r'\d+', os.path.basename(path)))
+          print(max(paths, key=version) if paths else '')
+          PY
+          )"
+          if [ -z "$selected" ]; then
+            echo 'An installed Xcode 26 is required for native Liquid Glass.' >&2
+            ls /Applications
             exit 1
           fi
-          OUTPUT="$GITHUB_WORKSPACE/mahjongiOS/dist"
-          MARKETING_VERSION="$VERSION" CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER" \
-            bash mahjongiOS/scripts/build-unsigned-ipa.sh "$OUTPUT"
-          IPA="$OUTPUT/KouDianDian-v${VERSION}-build${GITHUB_RUN_NUMBER}-unsigned.ipa"
-          echo "ipa=$IPA" >> "$GITHUB_OUTPUT"
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          sudo xcode-select -s "$selected/Contents/Developer"
+          xcodebuild -version
+          xcodebuild -showsdks
 
-      - name: Upload IPA build artifact
-        if: steps.build.outcome == 'success'
+      - name: Generate the Xcode project
+        working-directory: ios
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! command -v xcodegen >/dev/null; then brew install xcodegen; fi
+          xcodegen generate
+
+      - name: Archive unsigned iOS app
+        shell: bash
+        env:
+          REPOSITORY: ${{ github.repository }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          BUILD_NUMBER: ${{ github.run_number }}
+        run: |
+          set -euo pipefail
+          owner="${REPOSITORY%%/*}"
+          repository="${REPOSITORY#*/}"
+          version="0.1.0"
+          if [ "$REF_TYPE" = tag ]; then
+            version="${REF_NAME#v}"
+            if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+              echo 'Use a stable version tag, for example v0.1.1.' >&2
+              exit 1
+            fi
+          fi
+          mkdir -p build
+          set -o pipefail
+          xcodebuild archive \
+            -project ios/GlassDrop.xcodeproj \
+            -scheme GlassDrop \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -archivePath "$PWD/build/GlassDrop.xcarchive" \
+            -derivedDataPath "$PWD/build/DerivedData" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY= \
+            "MARKETING_VERSION=$version" \
+            "CURRENT_PROJECT_VERSION=$BUILD_NUMBER" \
+            "GLASSDROP_GITHUB_OWNER=$owner" \
+            "GLASSDROP_GITHUB_REPO=$repository" \
+            | tee build/xcodebuild.log
+
+      - name: Annotate compiler errors
+        if: failure()
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import pathlib, re
+          path = pathlib.Path('build/xcodebuild.log')
+          if path.exists():
+              errors = [line for line in path.read_text(errors='replace').splitlines() if re.search(r'\berror:', line)]
+              for line in errors[:30]:
+                  escaped = line.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
+                  print('::error::' + escaped)
+          PY
+
+      - name: Package IPA for personal signing
+        shell: bash
+        env:
+          REPOSITORY: ${{ github.repository }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          BUILD_NUMBER: ${{ github.run_number }}
+        run: |
+          set -euo pipefail
+          app="$PWD/build/GlassDrop.xcarchive/Products/Applications/GlassDrop.app"
+          test -d "$app"
+          python3 - "$app/Info.plist" <<'PY'
+          import os, pathlib, plistlib, sys
+          path = pathlib.Path(sys.argv[1])
+          with path.open('rb') as stream:
+              info = plistlib.load(stream)
+          owner, repository = os.environ['REPOSITORY'].split('/', 1)
+          version = os.environ['REF_NAME'][1:] if os.environ['REF_TYPE'] == 'tag' else '0.1.0'
+          expected = {
+              'CFBundleIdentifier': 'com.glassdrop.app',
+              'CFBundleExecutable': 'GlassDrop',
+              'CFBundleShortVersionString': version,
+              'CFBundleVersion': os.environ['BUILD_NUMBER'],
+              'GLASSDROP_GITHUB_OWNER': owner,
+              'GLASSDROP_GITHUB_REPO': repository,
+          }
+          for key, value in expected.items():
+              if info.get(key) != value:
+                  raise SystemExit(f'Archive metadata mismatch for {key}: {info.get(key)!r} != {value!r}')
+          if not (path.parent / info['CFBundleExecutable']).is_file():
+              raise SystemExit('The archive has no app executable.')
+          print('PASS: archived version, executable, and GitHub update repository match this build.')
+          PY
+          mkdir -p build/package/Payload
+          ditto "$app" build/package/Payload/GlassDrop.app
+          (cd build/package && /usr/bin/zip -qry ../GlassDrop-unsigned.ipa Payload)
+          (cd build && shasum -a 256 GlassDrop-unsigned.ipa > SHA256SUMS.txt)
+
+      - name: Upload unsigned IPA
         uses: actions/upload-artifact@v4
         with:
-          name: KouDianDian-iOS-v${{ steps.build.outputs.version }}-build${{ github.run_number }}-attempt${{ github.run_attempt }}
+          name: GlassDrop-iOS-unsigned
           path: |
-            ${{ steps.build.outputs.ipa }}
-            ${{ steps.build.outputs.ipa }}.sha256
+            build/GlassDrop-unsigned.ipa
+            build/SHA256SUMS.txt
           if-no-files-found: error
-          retention-days: 45
+          retention-days: 30
 
-      - name: Publish tagged IPA release
-        if: startsWith(github.ref, 'refs/tags/v') && steps.build.outcome == 'success'
+      - name: Upload build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: GlassDrop-iOS-build-log
+          path: build/xcodebuild.log
+          if-no-files-found: ignore
+          retention-days: 14
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: GlassDrop-iOS-unsigned
+          path: release
+      - name: Publish personal-signing IPA
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          IPA_PATH: ${{ steps.build.outputs.ipa }}
-          APP_VERSION: ${{ steps.build.outputs.version }}
+          REPOSITORY: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
         run: |
-          if gh release view "$GITHUB_REF_NAME" --json isDraft --jq '.isDraft' > /tmp/kdd-release-state; then
-            if [[ "$(cat /tmp/kdd-release-state)" == "false" ]]; then
-              echo "This version is already published; published IPAs are immutable."
-              exit 0
-            fi
-            while IFS= read -r asset; do
-              gh release delete-asset "$GITHUB_REF_NAME" "$asset" --yes
-            done < <(gh release view "$GITHUB_REF_NAME" --json assets --jq '.assets[].name | select(endswith(".ipa") or endswith(".ipa.sha256"))')
-          else
-            gh release create "$GITHUB_REF_NAME" --draft --verify-tag \
-              --title "扣点点 iOS v$APP_VERSION" --notes-file mahjongiOS/RELEASE_NOTES.md
+          set -euo pipefail
+          if ! gh release view "$TAG" --repo "$REPOSITORY" >/dev/null 2>&1; then
+            gh release create "$TAG" --repo "$REPOSITORY" --title "GlassDrop $TAG" --notes 'iOS 26+ native Liquid Glass. Download GlassDrop-unsigned.ipa and sign it with your own certificate before installation. LAN transfers require GlassDrop for Windows on the same local network. The app checks this repository for future stable releases.'
           fi
-          gh release upload "$GITHUB_REF_NAME" "$IPA_PATH" "$IPA_PATH.sha256" --clobber
-          gh release edit "$GITHUB_REF_NAME" --draft=false --latest
+          gh release upload "$TAG" release/GlassDrop-unsigned.ipa release/SHA256SUMS.txt --repo "$REPOSITORY" --clobber
+          gh release edit "$TAG" --repo "$REPOSITORY" --latest

@@ -1,0 +1,63 @@
+# GlassDrop 0.1.0 验证记录
+
+## 当前交付状态
+
+- Windows x64 EXE 已在本机使用 Zig C++17、`-O2` 编译并链接为 GUI 子系统。程序不显示控制台窗口，只依赖 Windows 系统 DLL，无需额外安装 Qt、OpenSSL 或 C++ 运行库。
+- Windows 真实窗口启动、发送/接收/设备/设置四页切换、页面渲染和正常关闭均通过检查。截图为 [主窗口](windows-preview.png)、[接收页](windows-receive.png)、[设备页](windows-devices.png)、[设置页](windows-settings.png)。启动脚本等待本进程的 `GlassDrop.Window` 窗口，避免把证书初始化期间的 input-idle 误判为启动完成。
+- HTTPS 传输核心已完成本机真实 TLS 回归；完整通过记录见 [windows-transfer-test.log](windows-transfer-test.log)。测试客户端为 Python，**尚未完成 iPhone 与 Windows 的真机联调**。
+- iOS 的 8 个 Swift 源文件、官方 Liquid Glass API 调用、网络保护位置、plist 和图标结构检查通过。检查不是 Swift 编译器；本机没有 Xcode/iOS SDK，**没有完成 Swift 类型检查、iOS 归档或 IPA 构建**。详细记录见 [iOS 静态审查](../ios/STATIC_REVIEW.md)。
+- GitHub Actions 配置已通过 YAML 解析、6 段 Bash 语法检查及 3 段内嵌 Python 语法检查。工作流仅构建 iOS；实际 Xcode 26 编译与 GitHub Release 发布需要推送仓库后执行。
+
+## 已通过的 HTTPS 回归
+
+测试主机直接编译产品核心源码，使用隔离的证书、DPAPI 凭据和接收目录；只自动批准来源为 `127.0.0.1` 的测试配对，不进入便携测试包。
+
+1. 手动刷新及到期轮换配对码均为六位十进制数字；配对及设备名称正确恢复。
+2. 四个未完成上传占满后，撤销配对释放全部上传槽位；新配对能够再次上传。
+3. 拒绝 20 种非法 Windows 文件名和超过 4 GiB 的 iPhone 上传声明。
+4. 同一 offset 的并发 PUT 返回一次成功、一次 409；四路并发 complete 返回一致结果。
+5. 同名文件不覆盖；完成后删除上传记录不删除已保存文件；五轮 complete/取消竞争不挂死。
+6. 重启后证书指纹、设备标识、DPAPI token 和设备名称保持；40 次轮询连接正常回收；最多 16 个活动连接。
+7. 下载进度递增；取消和撤销设备会中断流并拒绝后续访问；活动下载期间停止服务实测 3.031 秒，重新启动后保留有效凭据。
+8. 2.5 MiB 中文/emoji 文件经多个独立 TLS 连接分块续传，实际落盘字节一致；空文件可完成，错误 SHA-256 不发布文件。
+9. Range 尾部下载返回正确的 206、Content-Range 和长度；越界返回 416。
+10. 实际 TLS 叶证书 SHA-256 与服务端指纹一致；完整 64 MiB 下载的字节数与 SHA-256 一致。
+11. 错误 ACK 哈希返回 400；正确 ACK 及幂等重试成功；不存在的 ACK 返回终止 404；无效或撤销 token 返回 401。
+
+## 重现本地检查
+
+在项目根目录运行（PowerShell）：
+
+```powershell
+.\scripts\build-windows.ps1
+python -B scripts\inspect-windows-pe.py
+.\scripts\smoke-windows.ps1
+python -B ios\validate_static.py
+python -B scripts\validate-config.py
+```
+
+配置检查需要安装了 `PyYAML` 的 Python 和 Git Bash；其余 Python 检查只使用标准库。Windows 构建需要 README 中指定的 Zig 编译器。
+
+HTTPS 回归需要先编译独立测试主机。测试会在 `windows/build/core-test-*` 中生成约 64 MiB 的测试数据与隔离凭据，不修改用户的接收文件：
+
+```powershell
+.\.tools\zig\package\zig.exe c++ -std=c++17 -O2 -municode -target x86_64-windows-gnu -DUNICODE -D_UNICODE windows\tests\core_reliability_test.cpp windows\src\tls.cpp -lws2_32 -lsecur32 -lcrypt32 -lbcrypt -liphlpapi -lshell32 -lole32 -luuid -ladvapi32 -o windows\build\core-reliability-test.exe
+python -B windows\tests\core_reliability_test.py
+.\scripts\package-windows.ps1 -SkipBuild
+```
+
+## iOS 构建与更新检查
+
+CI 自动从当前仓库注入 `GLASSDROP_GITHUB_OWNER/REPO`，并从版本标签设置版本号。打包前读取**实际归档 app** 的 plist，核对 bundle ID、可执行文件、版本、build 号和更新仓库；不符合预期则停止，避免第一版 IPA 缺少更新源。
+
+推送 `main` 或手动运行工作流会上传未签名 IPA artifact；推送 `v0.1.0` 等正式标签会附加发布到 GitHub Release。IPA 需由用户自行签名安装。更新查询使用公开仓库的正式 Release，每次冷启动检查，持续使用时每 12 小时在应用前台复查，也支持手动检查；只提供新版提醒和下载入口。
+
+首次实际 CI 仍需确认 Swift 6 并发类型检查、PhotosPicker/FileRepresentation、URLSession 委托签名、Liquid Glass、资产编译及归档。用户签名后，需在同一局域网真机验证配对指纹、文件/照片/视频双向传输、断网续传、后台暂停、取消、Files 保存和真实 Release 更新检测。
+
+## 首版边界
+
+- iOS 26+；手动输入 Windows 私网 IPv4 或 `IPv4:端口`。电脑有线、iPhone Wi-Fi 可以互传，但路由器必须允许设备互访。
+- iOS 在前台传输，后台或锁屏可能暂停。同会话可重试/续传，不承诺跨 App 进程或 Windows 程序重启恢复任务队列。
+- iPhone 上传单文件最多 4 GiB，最多四个远端上传会话；本地 iOS 同时调度两路上传。
+- 如果创建上传成功但返回 ID 的响应丢失，客户端无法立即清理未知 ID。可在 Windows 接收列表取消该任务，或在 Windows 忘记设备后重新配对，释放遗留槽位。
+- Windows EXE 未作商业代码签名；iOS 使用用户自己的签名。未验证所有 Windows 版本、各类文件提供器、磁盘满和局域网隔离场景。

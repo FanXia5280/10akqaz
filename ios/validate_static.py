@@ -1,0 +1,147 @@
+"""Read-only checks usable on Windows. This is NOT Swift typechecking or an Xcode build."""
+from pathlib import Path
+import json
+import plistlib
+import re
+import struct
+
+ROOT = Path(__file__).resolve().parent
+APP = ROOT / "GlassDrop"
+
+
+def check(condition, label):
+    if not condition:
+        raise AssertionError(label)
+    print("PASS", label)
+
+
+def swift_structure(text, name):
+    """Check delimiters with comments, nested strings, and Swift interpolation understood."""
+    def quoted(i):
+        i += 1
+        while i < len(text):
+            if text[i] == "\\":
+                if text[i + 1:i + 2] == "(":
+                    i = code(i + 2, interpolation=True)
+                else:
+                    i += 2
+            elif text[i] == '"':
+                return i + 1
+            else:
+                i += 1
+        raise AssertionError(f"{name}: unterminated string")
+
+    def code(i, interpolation=False):
+        stack = ["("] if interpolation else []
+        pairs = {")": "(", "]": "[", "}": "{"}
+        while i < len(text):
+            if text.startswith("//", i):
+                end = text.find("\n", i)
+                i = len(text) if end < 0 else end
+            elif text.startswith("/*", i):
+                depth = 1
+                i += 2
+                while depth and i < len(text):
+                    if text.startswith("/*", i):
+                        depth += 1
+                        i += 2
+                    elif text.startswith("*/", i):
+                        depth -= 1
+                        i += 2
+                    else:
+                        i += 1
+                assert depth == 0, f"{name}: unterminated comment"
+            elif text[i] == '"':
+                i = quoted(i)
+            elif text[i] in "([{":
+                stack.append(text[i])
+                i += 1
+            elif text[i] in pairs:
+                assert stack and stack.pop() == pairs[text[i]], f"{name}: mismatched delimiter at {i}"
+                i += 1
+                if interpolation and not stack:
+                    return i
+            else:
+                i += 1
+        assert not stack, f"{name}: unclosed delimiter"
+        return i
+
+    code(0)
+
+
+def main():
+    swift_files = sorted(APP.glob("*.swift"))
+    check(len(swift_files) == 8, "8 Swift source files present")
+    sources = {p.name: p.read_text(encoding="utf-8-sig") for p in swift_files}
+    for name, source in sources.items():
+        check(not re.search(r"^(<<<<<<<|=======|>>>>>>>)", source, re.M), f"{name}: no conflict markers")
+        swift_structure(source, name)
+        print("PASS", name + ": lexical delimiter/comment/string structure")
+
+    store = sources["TransferStore.swift"]
+    defined = set(re.findall(r"\bfunc\s+(\w+)\s*\(", store))
+    called = set(re.findall(r"\bself\??\.(\w+)\s*\(", store))
+    check(not called - defined, "all explicit self method calls in TransferStore resolve to declarations")
+    check("private var activeUploadCount:" in store and "private func launchQueuedUploads()" in store,
+          "interrupted upload queue declarations restored")
+    check("try await FileIO.readChunk" in store and "try await FileIO.sha256" in store,
+          "upload reads and hashes call isolated FileIO workers")
+    check("await writer?.value" in store and "uploadClient.deleteUpload" in store,
+          "cancel path contains writer drain and authenticated remote DELETE")
+
+    lan = sources["LANClient.swift"]
+    check("pin: nil" in lan and "completion(.cancelAuthenticationChallenge, nil)" in lan,
+          "probe mode has no pin and cancels authentication")
+    check("pin == fingerprint" in lan and "protectionSpace.host == endpoint.host" in lan and
+          "protectionSpace.port == endpoint.port" in lan, "pin guard includes exact leaf SHA256, host and port")
+    check(lan.count("completion(.useCredential") == 1, "one explicit credential acceptance site")
+    check(lan.count("didReceive challenge: URLAuthenticationChallenge") == 4,
+          "session and task authentication callbacks cover control and streaming sessions")
+    check("HTTPRedirection" in lan and "completionHandler(nil)" in lan, "LAN sessions reject redirects")
+    check('"Bearer \\(token)"' in lan and '"Authorization"' in lan,
+          "authenticated requests include bearer header")
+    check('"Range": "bytes=\\(existing)-"' in lan and '"Content-Range"' in lan and
+          "UInt64(http.expectedContentLength) == remaining" in lan,
+          "Range resume checks status, total remaining length and Content-Range")
+    check("URLSessionDataDelegate" in lan and "handle?.write(contentsOf: data)" in lan,
+          "downloads stream into a file rather than a full Data buffer")
+
+    project = (ROOT / "project.yml").read_text(encoding="utf-8-sig")
+    check('name: GlassDrop' in project and '  GlassDrop:' in project, "XcodeGen project and target remain GlassDrop")
+    check('SWIFT_VERSION: "6.0"' in project and 'iOS: "26.0"' in project and
+          'SWIFT_STRICT_CONCURRENCY: complete' in project, "Swift 6 / iOS 26 / complete concurrency settings present")
+    check('INFOPLIST_FILE: GlassDrop/Info.plist' in project and 'GENERATE_INFOPLIST_FILE: NO' in project and
+          'INFOPLIST_EXPAND_BUILD_SETTINGS: YES' in project, "raw Info plist expands build settings")
+    plist = plistlib.loads((APP / "Info.plist").read_bytes())
+    for key, value in {
+        "CFBundleShortVersionString": "$(MARKETING_VERSION)",
+        "CFBundleVersion": "$(CURRENT_PROJECT_VERSION)",
+        "CFBundleIdentifier": "$(PRODUCT_BUNDLE_IDENTIFIER)",
+        "CFBundleExecutable": "$(EXECUTABLE_NAME)",
+        "GLASSDROP_GITHUB_OWNER": "$(GLASSDROP_GITHUB_OWNER)",
+        "GLASSDROP_GITHUB_REPO": "$(GLASSDROP_GITHUB_REPO)",
+    }.items():
+        check(plist.get(key) == value, key + ": build variable preserved")
+    check(plist.get("UIFileSharingEnabled") and plist.get("LSSupportsOpeningDocumentsInPlace"), "Files / Documents sharing enabled")
+    check(plist.get("NSLocalNetworkUsageDescription") and
+          plist["NSAppTransportSecurity"].get("NSAllowsLocalNetworking") and
+          not plist["NSAppTransportSecurity"].get("NSAllowsArbitraryLoads"), "local network purpose and scoped ATS configuration")
+
+    for metadata in APP.glob("Resources/Assets.xcassets/**/Contents.json"):
+        content = json.loads(metadata.read_text(encoding="utf-8-sig"))
+        check(content["info"]["version"] == 1, metadata.parent.name + ": asset JSON valid")
+        for image in content.get("images", []):
+            check((metadata.parent / image["filename"]).is_file(), image["filename"] + ": image exists")
+    icon = APP / "Resources/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png"
+    png = icon.read_bytes()
+    check(png[:8] == b"\x89PNG\r\n\x1a\n" and struct.unpack(">II", png[16:24]) == (1024, 1024), "AppIcon PNG dimensions are 1024x1024")
+    check(png[25] == 2, "AppIcon is RGB without an alpha channel")
+    check(".glassEffect(.regular" in sources["ContentView.swift"] and "GlassEffectContainer(" in sources["ContentView.swift"],
+          "official SwiftUI Liquid Glass calls present")
+    check("runAutomaticChecks()" in sources["UpdateStore.swift"] and "12 * 60 * 60" in sources["UpdateStore.swift"],
+          "foreground update monitor and twelve-hour throttle present")
+    print("RESULT: static checks passed. Swift syntax/typechecking, XcodeGen generation, actool, code signing, simulator and device behavior remain unverified.")
+
+
+if __name__ == "__main__":
+    main()

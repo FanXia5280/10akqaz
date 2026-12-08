@@ -1,0 +1,19 @@
+﻿PASS manual and expired pairing codes rotate as six decimal digits
+PASS pairing and snapshot device name
+PASS four occupied upload slots released by token revocation and new pairing
+PASS 20 invalid filenames and explicit 4 GiB limit
+PASS same-offset race, concurrent idempotent complete, no overwrite, completed delete preserves file
+PASS five concurrent complete/cancel races
+PASS stop/start preserves certificate, deviceId, DPAPI token and device name
+PASS 40 poll connections reclaimed
+PASS 16-session admission limit and raw handshake connection cleanup
+PASS download progress and GUI cancel terminate stream and reject later GET
+PASS forget revokes token and interrupts active download
+Measured active-download stop seconds: 3.031
+PASS active-download stop joins promptly and restart accepts persisted token
+PASS 2.5 MiB Unicode upload resumes from GET offset across fresh TLS connections
+PASS empty-file completion and incorrect SHA256 rejection without publishing file
+PASS Range 206 tail, exact Content-Range/length, and invalid-range 416
+PASS actual TLS leaf SHA256 and complete 64 MiB download SHA256 match
+PASS SHA256 acknowledgement, idempotent retry, missing ACK terminal 404 and revoked auth 401
+PASS all HTTPS reliability checks passed; data D:\垃圾项目\GlassDrop\windows\build\core-test-1796710470
