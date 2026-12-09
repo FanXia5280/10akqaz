@@ -240,7 +240,7 @@ struct Engine::Impl {
     std::string pathPart(const std::string& path, const std::string& prefix, std::string& id) { if (path.rfind(prefix, 0) != 0) return {}; id = path.substr(prefix.size()); return id; }
     void handle(TlsStream& tls, const std::string& peer, Session& session) {
         HttpRequest r; if (!readRequest(tls, r)) return; r.peer = peer; std::string token;
-        if (r.method == "GET" && r.path == "/v1/info") { Json j = Json::obj(); j["protocol"] = Json::num(1); j["version"] = "0.1.0"; j["deviceId"] = deviceIdUtf8; j["name"] = wideToUtf8(name); j["port"] = Json::num(port); j["platform"] = "windows"; response(tls, 200, "application/json", j.dump()); return; }
+        if (r.method == "GET" && r.path == "/v1/info") { Json j = Json::obj(); j["protocol"] = Json::num(1); j["version"] = "0.1.2"; j["deviceId"] = deviceIdUtf8; j["name"] = wideToUtf8(name); j["port"] = Json::num(port); j["platform"] = "windows"; response(tls, 200, "application/json", j.dump()); return; }
         if (r.method == "POST" && r.path == "/v1/pair") { pair(tls, r); return; }
         if (!authorized(r, token)) { response(tls, 401, "application/json", jsonError("UNAUTHORIZED", "authorization required")); return; }
         { std::lock_guard<std::mutex> lock(mu); session.token = token; }
@@ -276,7 +276,7 @@ struct Engine::Impl {
         persistTokens(); Json out = Json::obj(); out["token"] = tok; out["deviceId"] = deviceIdUtf8; out["deviceName"] = wideToUtf8(name); response(tls, 200, "application/json", out.dump());
     }
     void status(TlsStream& tls) {
-        Json j = Json::obj(); j["deviceName"] = wideToUtf8(name); j["version"] = "0.1.0"; j["files"] = Json::list(); j["received"] = Json::list();
+        Json j = Json::obj(); j["deviceName"] = wideToUtf8(name); j["version"] = "0.1.2"; j["files"] = Json::list(); j["received"] = Json::list();
         { std::lock_guard<std::mutex> lock(mu); for (const auto& x : outgoing) { Json q = Json::obj(); q["id"] = x.second.value.id; q["name"] = wideToUtf8(x.second.value.name); q["size"] = Json::num(x.second.value.size); q["state"] = x.second.value.state; j["files"].array.push_back(std::move(q)); } }
         response(tls, 200, "application/json", j.dump());
     }

@@ -1,6 +1,7 @@
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include "core.hpp"
+#include "firewall.hpp"
 #include <windows.h>
 #include <windowsx.h>
 #include <commctrl.h>
@@ -27,7 +28,8 @@ const Color Ink(255, 31, 42, 65), Muted(255, 111, 125, 150);
 const Color Blue(255, 76, 108, 232), Green(255, 26, 151, 115);
 struct Hit { RectF rect; int command; std::string value; };
 enum Command { Send = 1, Receive, Devices, Settings, Add = 10, OpenFolder, ChooseFolder,
-               CopyAddress, CopyFingerprint, RefreshCode, Forget, Accept = 20, Reject, Cancel, Reveal };
+               CopyAddress, CopyFingerprint, RefreshCode, Forget, Accept = 20, Reject, Cancel, Reveal,
+               RepairFirewall, CheckFirewall, NetworkSettings };
 
 GraphicsPath* rounded(RectF r, float radius) {
     auto* p = new GraphicsPath();
@@ -83,6 +85,11 @@ public:
     HWND window=nullptr;
     glassdrop::Engine engine;
     glassdrop::Snapshot snap;
+    glassdrop::firewall::Controller firewall;
+    glassdrop::firewall::Status connection;
+    bool serviceAttempted=false;
+    int exitCode=0;
+    ULONGLONG lastFirewallCheck=0;
     std::vector<Hit> hits;
     int page=Send, hover=-1, focus=-1;
     float scale=1, scroll=0, scrollMax=0, width=1060, height=730;
@@ -90,7 +97,7 @@ public:
     std::thread prepareThread;
     std::wstring toast;
     ULONGLONG toastUntil=0;
-    ~App(){ if(prepareThread.joinable()) prepareThread.join(); engine.stop(); }
+    ~App(){ firewall.stop(); if(prepareThread.joinable()) prepareThread.join(); engine.stop(); }
     void notice(const std::wstring& message) { toast=message; toastUntil=GetTickCount64()+3500; InvalidateRect(window,nullptr,FALSE); }
     void button(Graphics& g, RectF r,const std::wstring& name,int command,const std::string& value="",bool primary=false,bool danger=false) {
         const int index=static_cast<int>(hits.size());
@@ -138,10 +145,11 @@ public:
             hits.push_back({r,i+1,""});
         }
         card(g,RectF(28,height-163,178,92),15);
-        SolidBrush dot(snap.running?Green:Muted);g.FillEllipse(&dot,RectF(41,height-145,7,7));
-        label(g,snap.running?L"局域网服务已开启":L"服务已停止",RectF(57,height-153,140,26),12,Ink,true);
-        label(g,L"文件通过加密连接直达",RectF(41,height-121,155,24),10,Muted);
-        label(g,L"v0.1.0  ·  为你的设备而造",RectF(31,height-57,175,24),10,Muted);
+        const bool ready=snap.running&&connection.ruleReady&&connection.privateNetwork&&!connection.policyBlocked;
+        SolidBrush dot(ready?Green:Muted);g.FillEllipse(&dot,RectF(41,height-145,7,7));
+        label(g,connection.busy()?L"正在准备局域网连接":ready?L"专用网络规则已就绪":snap.running?L"连接仍需检查":L"服务尚未开启",RectF(57,height-153,140,26),11,Ink,true);
+        label(g,snap.running?L"HTTPS 加密服务已开启":L"完成连接检查后启动服务",RectF(41,height-121,155,24),10,Muted);
+        label(g,L"v0.1.2  ·  为你的设备而造",RectF(31,height-57,175,24),10,Muted);
     }
     void header(Graphics& g,float x,float w) {
         const wchar_t* titles[]={L"发送文件",L"接收文件",L"设备连接",L"偏好设置"};
@@ -155,6 +163,7 @@ public:
         label(g,code.empty()?L"— — —":code,RectF(x+w-232,57,162,36),23,Blue,true);
         label(g,std::to_wstring(snap.pairingSecondsRemaining)+L" 秒",RectF(x+w-75,65,58,23),11,Muted,false,StringAlignmentFar);
         if(!snap.pairingRequests.empty()&&page!=Devices) button(g,RectF(x,116,w,37),L"有新的 iPhone 申请连接 · 点击前往确认",Devices,"",true);
+        else if(!connection.ruleReady||!connection.privateNetwork||connection.policyBlocked)button(g,RectF(x,116,w,37),glassdrop::firewall::title(connection)+L" · 查看连接",Devices);
         else {label(g,L"●  HTTPS 加密",RectF(x,118,135,27),11,Green);label(g,L"无需互联网  /  不经过第三方服务器",RectF(x+137,118,w-137,27),11,Muted);}
     }
     void transfers(Graphics& g,float x,float y,float w,bool incoming) {
@@ -187,7 +196,23 @@ public:
         }
         scrollMax=std::max(0.0f,y-(height-76)+scroll);
     }
+    void connectionCard(Graphics& g,float x,float y,float w) {
+        card(g,RectF(x,y,w,248));
+        const bool ready=connection.ruleReady&&connection.privateNetwork&&!connection.policyBlocked;
+        label(g,glassdrop::firewall::title(connection),RectF(x+21,y+11,w-42,29),15,ready?Green:Ink,true);
+        std::wstring detail=connection.detail;
+        if(connection.error){wchar_t code[32]{};swprintf_s(code,L"  错误 0x%08lX",connection.error);detail+=code;}
+        label(g,detail,RectF(x+21,y+45,w-42,49),11,Muted,false,StringAlignmentNear,true);
+        label(g,glassdrop::firewall::networkHint(connection),RectF(x+21,y+98,w-42,73),11,Muted,false,StringAlignmentNear,true);
+        if(connection.busy())label(g,L"正在准备连接，请稍候…",RectF(x+21,y+190,260,36),12,Muted);
+        else {
+            button(g,RectF(x+21,y+190,131,36),L"重新配置连接",RepairFirewall,"",!connection.ruleReady);
+            button(g,RectF(x+164,y+190,111,36),L"重新检测",CheckFirewall);
+        }
+        button(g,RectF(x+w-168,y+190,147,36),L"打开网络设置",NetworkSettings);
+    }
     void devices(Graphics& g,float x,float y,float w) {
+        connectionCard(g,x,y,w);y+=265;
         label(g,L"等待你确认",RectF(x,y,w,29),15,Ink,true);y+=40;
         if(snap.pairingRequests.empty()){card(g,RectF(x,y,w,89));label(g,L"没有新的配对申请",RectF(x+21,y+14,w-42,28),14,Ink,true);label(g,L"在 iPhone 输入本机地址和配对码，然后回到这里允许连接。",RectF(x+21,y+49,w-42,25),11,Muted);y+=108;}
         for(const auto& p:snap.pairingRequests){card(g,RectF(x,y,w,87));label(g,p.name,RectF(x+20,y+13,w-233,28),14,Ink,true);label(g,L"来自 "+glassdrop::utf8ToWide(p.address),RectF(x+20,y+48,w-233,24),11,Muted);button(g,RectF(x+w-192,y+24,79,38),L"允许",Accept,p.id,true);button(g,RectF(x+w-102,y+24,79,38),L"拒绝",Reject,p.id,false,true);y+=100;}
@@ -204,7 +229,8 @@ public:
         card(g,RectF(x,y,w,82));label(g,L"这台 Windows",RectF(x+21,y+11,w-42,25),11,Muted);label(g,snap.deviceName,RectF(x+21,y+40,w-42,29),16,Ink,true);y+=97;
         card(g,RectF(x,y,w,116));label(g,L"局域网地址",RectF(x+21,y+11,w-42,25),11,Muted);
         std::wstring ips;for(const auto& ip:snap.addresses){if(!ips.empty())ips+=L"   /   ";ips+=glassdrop::utf8ToWide(ip)+L":"+std::to_wstring(snap.port);}
-        label(g,ips.empty()?L"暂无可用的私网 IPv4 地址":ips,RectF(x+21,y+42,w-174,31),13,Blue,true);button(g,RectF(x+w-145,y+40,124,35),L"复制地址",CopyAddress);label(g,L"首次连接时，允许 Windows 防火墙的“专用网络”访问。",RectF(x+21,y+80,w-42,24),11,Muted);y+=131;
+        label(g,ips.empty()?L"暂无可用的私网 IPv4 地址":ips,RectF(x+21,y+42,w-174,31),13,Blue,true);button(g,RectF(x+w-145,y+40,124,35),L"复制地址",CopyAddress);label(g,L"首次启动自动准备专用网络连接，按需请求一次管理员授权。",RectF(x+21,y+80,w-42,24),11,Muted);y+=131;
+        connectionCard(g,x,y,w);y+=265;
         card(g,RectF(x,y,w,172));label(g,L"证书指纹 · SHA-256",RectF(x+21,y+12,w-42,25),11,Muted);
         std::wstring fp=glassdrop::utf8ToWide(snap.certificateSha256), formatted;
         for(size_t i=0;i<fp.size();i+=4){if(i&&i%32==0)formatted+=L"\n";else if(i)formatted+=L"  ";formatted+=fp.substr(i,4);}
@@ -212,7 +238,7 @@ public:
         label(g,L"在 iPhone 首次连接界面核对完整指纹，再确认信任。",RectF(x+21,y+113,w-185,39),11,Muted,false,StringAlignmentNear,true);button(g,RectF(x+w-145,y+116,124,35),L"复制完整指纹",CopyFingerprint);y+=187;
         card(g,RectF(x,y,w,92));label(g,L"接收文件夹",RectF(x+21,y+11,w-42,25),11,Muted);label(g,snap.receiveDirectory,RectF(x+21,y+43,w-184,29),12,Ink);button(g,RectF(x+w-145,y+38,124,35),L"更改保存位置",ChooseFolder);y+=107;
         label(g,L"信任管理",RectF(x,y,w,30),15,Ink,true);y+=41;button(g,RectF(x,y,149,38),L"刷新配对码",RefreshCode);button(g,RectF(x+164,y,163,38),L"忘记全部设备",Forget,"",false,true);y+=59;
-        label(g,L"GlassDrop 0.1.0 · C++ 原生客户端\nWindows 11 使用系统 Acrylic 背景，配合半透明玻璃卡片。",RectF(x,y,w,54),11,Muted,false,StringAlignmentNear,true);y+=74;
+        label(g,L"GlassDrop 0.1.2 · C++ 原生客户端\nWindows 11 使用系统 Acrylic 背景，配合半透明玻璃卡片。",RectF(x,y,w,54),11,Muted,false,StringAlignmentNear,true);y+=74;
         scrollMax=std::max(0.0f,y-(height-76)+scroll);
     }
     void paint() {
@@ -237,6 +263,7 @@ public:
         Graphics screen(dc);screen.DrawImage(&buffer,0,0);EndPaint(window,&ps);
     }
     void addFiles(std::vector<std::wstring> paths) {
+        if(!snap.running){notice(L"正在准备局域网服务，请稍候再选择文件。");return;}
         if(preparing.exchange(true)){notice(L"正在准备上一批文件，请稍候。");return;}
         if(prepareThread.joinable())prepareThread.join();
         prepareThread=std::thread([this,paths=std::move(paths)](){engine.addFiles(paths);preparing=false;PostMessageW(window,FilesAdded,0,0);});
@@ -244,7 +271,12 @@ public:
     void selectFiles(){wchar_t files[65536]{};OPENFILENAMEW ofn{};ofn.lStructSize=sizeof(ofn);ofn.hwndOwner=window;ofn.lpstrFilter=L"所有文件\0*.*\0\0";ofn.lpstrFile=files;ofn.nMaxFile=65535;ofn.Flags=OFN_EXPLORER|OFN_ALLOWMULTISELECT|OFN_FILEMUSTEXIST|OFN_PATHMUSTEXIST;ofn.lpstrTitle=L"选择要发送到 iPhone 的文件";
         if(!GetOpenFileNameW(&ofn))return;std::vector<std::wstring> paths;wchar_t* p=files;std::wstring first=p;p+=first.size()+1;if(!*p)paths.push_back(first);else for(;*p;p+=wcslen(p)+1)paths.push_back(first+L"\\"+p);addFiles(std::move(paths));}
     void chooseFolder(){IFileDialog* dialog=nullptr;if(FAILED(CoCreateInstance(CLSID_FileOpenDialog,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&dialog))))return;DWORD options=0;dialog->GetOptions(&options);dialog->SetOptions(options|FOS_PICKFOLDERS|FOS_FORCEFILESYSTEM);dialog->SetTitle(L"选择 GlassDrop 接收文件夹");if(SUCCEEDED(dialog->Show(window))){IShellItem* item=nullptr;if(SUCCEEDED(dialog->GetResult(&item))){PWSTR path=nullptr;if(SUCCEEDED(item->GetDisplayName(SIGDN_FILESYSPATH,&path))){if(engine.setReceiveDirectory(path))notice(L"保存位置已更新。");else notice(L"无法使用这个文件夹。");CoTaskMemFree(path);}item->Release();}}dialog->Release();}
-    void dispatch(const Hit& hit){const int c=hit.command;if(c>=Send&&c<=Settings){page=c;scroll=0;focus=-1;hover=-1;}else if(c==Add)selectFiles();else if(c==ChooseFolder)chooseFolder();else if(c==OpenFolder)ShellExecuteW(window,L"open",snap.receiveDirectory.c_str(),nullptr,nullptr,SW_SHOWNORMAL);
+    void dispatch(const Hit& hit){const int c=hit.command;
+        if(!snap.running&&(c==Add||c==OpenFolder||c==ChooseFolder||c==RefreshCode||c==Forget||c==Accept||c==Reject||c==Cancel||c==Reveal)){notice(L"正在准备局域网服务，请稍候。");return;}
+        if(c>=Send&&c<=Settings){page=c;scroll=0;focus=-1;hover=-1;}else if(c==Add)selectFiles();else if(c==ChooseFolder)chooseFolder();else if(c==OpenFolder)ShellExecuteW(window,L"open",snap.receiveDirectory.c_str(),nullptr,nullptr,SW_SHOWNORMAL);
+        else if(c==RepairFirewall){firewall.repair(window,snap.port);connection=firewall.snapshot();}
+        else if(c==CheckFirewall){firewall.refresh(snap.port);connection=firewall.snapshot();}
+        else if(c==NetworkSettings){auto result=ShellExecuteW(window,L"open",L"ms-settings:network-status",nullptr,nullptr,SW_SHOWNORMAL);if(reinterpret_cast<INT_PTR>(result)<=32)notice(L"无法打开网络设置，请从 Windows 设置中打开“网络和 Internet”。");}
         else if(c==CopyAddress){if(snap.addresses.empty())notice(L"暂无可用局域网地址。");else{copyText(window,glassdrop::utf8ToWide(snap.addresses.front())+L":"+std::to_wstring(snap.port));notice(L"地址已复制，可在 iPhone 连接页面输入。");}}
         else if(c==CopyFingerprint){copyText(window,glassdrop::utf8ToWide(snap.certificateSha256));notice(L"完整 SHA-256 指纹已复制。");}
         else if(c==RefreshCode){engine.regeneratePairingCode();notice(L"已生成新的配对码。");}
@@ -260,7 +292,14 @@ public:
         case WM_CREATE: SetTimer(window,RefreshTimer,350,nullptr);DragAcceptFiles(window,TRUE);return 0;
         case WM_ERASEBKGND:return 1;
         case WM_PAINT:paint();return 0;
-        case WM_TIMER:snap=engine.snapshot();InvalidateRect(window,nullptr,FALSE);return 0;
+        case WM_TIMER:
+            connection=firewall.snapshot();
+            if(!serviceAttempted&&!connection.busy()){
+                serviceAttempted=true;
+                if(!engine.start(glassdrop::firewall::ServicePort)){exitCode=1;auto s=engine.snapshot();MessageBoxW(window,(L"无法启动本地 HTTPS 服务。\n\n"+s.error).c_str(),L"GlassDrop",MB_OK|MB_ICONERROR);DestroyWindow(window);return 0;}
+            }
+            if(serviceAttempted&&!connection.busy()&&GetTickCount64()-lastFirewallCheck>=10000){lastFirewallCheck=GetTickCount64();firewall.refresh(snap.port);}
+            snap=engine.snapshot();InvalidateRect(window,nullptr,FALSE);return 0;
         case FilesAdded:snap=engine.snapshot();page=Send;scroll=0;notice(L"文件已加入发送队列，请在 iPhone 上接收。");return 0;
         case WM_SIZE:InvalidateRect(window,nullptr,FALSE);return 0;
         case WM_GETMINMAXINFO:{auto* m=reinterpret_cast<MINMAXINFO*>(lp);UINT dpi=GetDpiForWindow(window);m->ptMinTrackSize={MulDiv(930,dpi,96),MulDiv(650,dpi,96)};return 0;}
@@ -272,7 +311,7 @@ public:
         case WM_KEYDOWN:if(wp==VK_TAB){focus=(focus+(GetKeyState(VK_SHIFT)<0?-1:1)+static_cast<int>(hits.size()))%std::max(1,static_cast<int>(hits.size()));InvalidateRect(window,nullptr,FALSE);return 0;}if((wp==VK_RETURN||wp==VK_SPACE)&&focus>=0&&focus<static_cast<int>(hits.size())){Hit h=hits[focus];dispatch(h);return 0;}if((wp=='O')&&(GetKeyState(VK_CONTROL)<0)){selectFiles();return 0;}break;
         case WM_DROPFILES:{HDROP drop=reinterpret_cast<HDROP>(wp);UINT n=DragQueryFileW(drop,0xFFFFFFFF,nullptr,0);std::vector<std::wstring> paths;for(UINT i=0;i<n;++i){UINT size=DragQueryFileW(drop,i,nullptr,0);std::wstring s(size+1,L'\0');DragQueryFileW(drop,i,s.data(),size+1);s.resize(size);paths.push_back(std::move(s));}DragFinish(drop);addFiles(std::move(paths));return 0;}
         case WM_CLOSE:if(preparing){notice(L"文件正在准备，请稍候再关闭。");return 0;}DestroyWindow(window);return 0;
-        case WM_DESTROY:KillTimer(window,RefreshTimer);PostQuitMessage(0);return 0;
+        case WM_DESTROY:firewall.stop();KillTimer(window,RefreshTimer);PostQuitMessage(0);return 0;
     }return DefWindowProcW(window,msg,wp,lp);}
     static LRESULT CALLBACK proc(HWND hwnd,UINT msg,WPARAM wp,LPARAM lp){App* self=reinterpret_cast<App*>(GetWindowLongPtrW(hwnd,GWLP_USERDATA));if(msg==WM_NCCREATE){self=static_cast<App*>(reinterpret_cast<CREATESTRUCTW*>(lp)->lpCreateParams);self->window=hwnd;SetWindowLongPtrW(hwnd,GWLP_USERDATA,reinterpret_cast<LONG_PTR>(self));}return self?self->handle(msg,wp,lp):DefWindowProcW(hwnd,msg,wp,lp);}
 };
@@ -282,17 +321,27 @@ int headless(int argc,wchar_t** argv){glassdrop::Engine engine;uint16_t port=398
     status();std::string line;while(std::getline(std::cin,line)){if(line=="quit")break;if(line=="status")status();else if(line.rfind("approve ",0)==0)engine.resolvePairing(line.substr(8),true);else if(line.rfind("reject ",0)==0)engine.resolvePairing(line.substr(7),false);else if(line.rfind("add ",0)==0)engine.addFiles({glassdrop::utf8ToWide(line.substr(4))});}engine.stop();return 0;}
 }
 int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,PWSTR,int show){
-    int argc=0;wchar_t** argv=CommandLineToArgvW(GetCommandLineW(),&argc);bool noUi=false;for(int i=1;i<argc;++i)if(std::wstring(argv[i])==L"--headless")noUi=true;
+    int argc=0;wchar_t** argv=CommandLineToArgvW(GetCommandLineW(),&argc);
+    if(!argv)return 1;
+    if(glassdrop::firewall::isHelperInvocation(argc,argv)){int result=glassdrop::firewall::runHelper(argc,argv);LocalFree(argv);return result;}
+    if(argc>=2&&std::wstring(argv[1])==L"--firewall-status"){
+        if(argc!=2){LocalFree(argv);return 1;}
+        auto s=glassdrop::firewall::inspect();
+        std::cout<<"rule="<<(s.ruleReady?"ready":"missing-or-invalid")<<" private="<<s.privateNetwork<<" public="<<s.publicNetwork<<" policyBlocked="<<s.policyBlocked<<" firewallDisabled="<<s.firewallDisabled<<" error="<<s.error<<"\n";
+        std::cout<<glassdrop::wideToUtf8(glassdrop::firewall::title(s))<<"\n"<<glassdrop::wideToUtf8(s.detail)<<"\n"<<glassdrop::wideToUtf8(glassdrop::firewall::networkHint(s))<<"\n";
+        LocalFree(argv);return s.phase==glassdrop::firewall::Phase::Failed?1:s.ruleReady?0:2;
+    }
+    bool noUi=false;for(int i=1;i<argc;++i)if(std::wstring(argv[i])==L"--headless")noUi=true;
     if(noUi){int result=headless(argc,argv);LocalFree(argv);return result;}LocalFree(argv);
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-    CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);GdiplusStartupInput input;ULONG_PTR token=0;
+    const HRESULT comResult=CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED);
+    if(FAILED(comResult)){MessageBoxW(nullptr,L"无法初始化 Windows 界面组件。",L"GlassDrop",MB_OK|MB_ICONERROR);return 1;}
+    GdiplusStartupInput input;ULONG_PTR token=0;
     if(GdiplusStartup(&token,&input,nullptr)!=Ok){CoUninitialize();return 1;}
     int result=0;{
-        App app;if(!app.engine.start()){auto s=app.engine.snapshot();MessageBoxW(nullptr,(L"无法启动本地 HTTPS 服务。\n\n"+s.error).c_str(),L"GlassDrop",MB_OK|MB_ICONERROR);result=1;}
-        else{app.snap=app.engine.snapshot();WNDCLASSEXW wc{};wc.cbSize=sizeof(wc);wc.lpfnWndProc=App::proc;wc.hInstance=instance;wc.hIcon=LoadIconW(instance,MAKEINTRESOURCEW(101));wc.hIconSm=wc.hIcon;wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);wc.lpszClassName=L"GlassDrop.Window";RegisterClassExW(&wc);
-            UINT dpi=GetDpiForSystem();RECT work{};SystemParametersInfoW(SPI_GETWORKAREA,0,&work,0);int ww=std::min<int>(MulDiv(1110,dpi,96),work.right-work.left-40),hh=std::min<int>(MulDiv(810,dpi,96),work.bottom-work.top-40);
-            HWND hwnd=CreateWindowExW(0,wc.lpszClassName,L"GlassDrop · 局域网文件传输",WS_OVERLAPPEDWINDOW|WS_CLIPCHILDREN,work.left+(work.right-work.left-ww)/2,work.top+(work.bottom-work.top-hh)/2,ww,hh,nullptr,nullptr,instance,&app);
-            if(!hwnd)result=2;else{BOOL dark=FALSE;DwmSetWindowAttribute(hwnd,20,&dark,sizeof(dark));int corner=2;DwmSetWindowAttribute(hwnd,33,&corner,sizeof(corner));int backdrop=3;DwmSetWindowAttribute(hwnd,38,&backdrop,sizeof(backdrop));COLORREF caption=RGB(236,240,254);DwmSetWindowAttribute(hwnd,35,&caption,sizeof(caption));MARGINS margins{0,0,1,0};DwmExtendFrameIntoClientArea(hwnd,&margins);ShowWindow(hwnd,show);UpdateWindow(hwnd);MSG msg{};while(GetMessageW(&msg,nullptr,0,0)>0){TranslateMessage(&msg);DispatchMessageW(&msg);}}
-        }
+        App app;WNDCLASSEXW wc{};wc.cbSize=sizeof(wc);wc.lpfnWndProc=App::proc;wc.hInstance=instance;wc.hIcon=LoadIconW(instance,MAKEINTRESOURCEW(101));wc.hIconSm=wc.hIcon;wc.hCursor=LoadCursorW(nullptr,IDC_ARROW);wc.lpszClassName=L"GlassDrop.Window";RegisterClassExW(&wc);
+        UINT dpi=GetDpiForSystem();RECT work{};SystemParametersInfoW(SPI_GETWORKAREA,0,&work,0);int ww=std::min<int>(MulDiv(1110,dpi,96),work.right-work.left-40),hh=std::min<int>(MulDiv(810,dpi,96),work.bottom-work.top-40);
+        HWND hwnd=CreateWindowExW(0,wc.lpszClassName,L"GlassDrop · 局域网文件传输",WS_OVERLAPPEDWINDOW|WS_CLIPCHILDREN,work.left+(work.right-work.left-ww)/2,work.top+(work.bottom-work.top-hh)/2,ww,hh,nullptr,nullptr,instance,&app);
+        if(!hwnd)result=2;else{BOOL dark=FALSE;DwmSetWindowAttribute(hwnd,20,&dark,sizeof(dark));int corner=2;DwmSetWindowAttribute(hwnd,33,&corner,sizeof(corner));int backdrop=3;DwmSetWindowAttribute(hwnd,38,&backdrop,sizeof(backdrop));COLORREF caption=RGB(236,240,254);DwmSetWindowAttribute(hwnd,35,&caption,sizeof(caption));MARGINS margins{0,0,1,0};DwmExtendFrameIntoClientArea(hwnd,&margins);ShowWindow(hwnd,show);UpdateWindow(hwnd);app.firewall.begin(hwnd);MSG msg{};while(GetMessageW(&msg,nullptr,0,0)>0){TranslateMessage(&msg);DispatchMessageW(&msg);}result=app.exitCode;}
     }GdiplusShutdown(token);CoUninitialize();return result;
 }
