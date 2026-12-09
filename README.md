@@ -32,7 +32,7 @@
 
 ## iOS 通过 GitHub 构建 IPA
 
-Windows 在本地编译。GitHub Actions **只构建 iOS**。
+Windows 在本地编译。GitHub Actions **只构建 iOS**。按用户要求，当前工作流直接生成工程、编译归档、打包和发布，不运行自动功能测试或 iOS 模拟器；安装后的功能由用户手测。
 
 1. 将此项目推送到 GitHub 仓库的 `main` 分支。
 2. Actions → **Build iOS IPA** → Run workflow，或向 `main` 推送 iOS 代码。
