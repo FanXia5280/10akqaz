@@ -78,6 +78,18 @@ struct UpdateMetadataTests {
         try expect(ReleaseMetadata.retryDate(statusCode: 429,
             headers: ["Retry-After": "inf"], now: Date(timeIntervalSince1970: 0)) == nil,
                    "non-finite retry delays are rejected")
+        let localRetry = Date(timeIntervalSince1970: 900)
+        let shortRetry = ReleaseMetadata.rateLimitMessage(statusCode: 403,
+            headers: ["X-RateLimit-Remaining": "17", "Retry-After": "120"],
+            minimumRetryDate: localRetry, now: Date(timeIntervalSince1970: 0))
+        try expect(shortRetry.contains("约 15 分钟"), "legacy retry guidance includes its local fifteen-minute throttle")
+        let longRetry = ReleaseMetadata.rateLimitMessage(statusCode: 403,
+            headers: ["X-RateLimit-Remaining": "0", "X-RateLimit-Reset": "3600"],
+            minimumRetryDate: localRetry, now: Date(timeIntervalSince1970: 0))
+        try expect(longRetry.contains("约 60 分钟"), "a later server quota reset takes precedence over the local throttle")
+        let ordinaryForbidden = ReleaseMetadata.rateLimitMessage(statusCode: 403,
+            headers: [:], minimumRetryDate: localRetry, now: Date(timeIntervalSince1970: 0))
+        try expect(ordinaryForbidden.contains("不一定是请求额度问题"), "local throttling alone does not classify a forbidden response as quota exhaustion")
         let fixtureData = try Data(contentsOf: URL(fileURLWithPath: "ios/Tests/Fixtures/latest-release.json"))
         let release = try JSONDecoder().decode(GitHubRelease.self, from: fixtureData)
         try expect(release.tag_name == "v0.1.1" && release.ipaAssets.first?.size == 623_940 &&

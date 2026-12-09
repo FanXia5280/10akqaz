@@ -618,6 +618,7 @@ private struct UpdateSheet: View {
                             Label("下载失败", systemImage: "exclamationmark.triangle.fill")
                                 .font(.headline)
                             Text(error).font(.subheadline).textSelection(.enabled)
+                                .accessibilityIdentifier("update-download-error")
                         }
                         .foregroundStyle(.red)
                         .fixedSize(horizontal: false, vertical: true)

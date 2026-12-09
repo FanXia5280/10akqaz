@@ -102,11 +102,18 @@ enum ReleaseMetadata {
         "GitHub 暂时限制了更新请求。" + waitMessage(until: retryDate, now: now)
     }
 
-    static func rateLimitMessage(statusCode: Int, headers: [String: String], now: Date = Date()) -> String {
+    static func rateLimitMessage(statusCode: Int, headers: [String: String],
+                                 minimumRetryDate: Date? = nil, now: Date = Date()) -> String {
         let normalized = normalizedHeaders(headers)
         let exhausted = normalized["x-ratelimit-remaining"] == "0"
-        let retryAt = retryDate(statusCode: statusCode, headers: headers, now: now)
-        guard exhausted || statusCode == 429 || retryAt != nil else {
+        let serverRetryAt = retryDate(statusCode: statusCode, headers: headers, now: now)
+        let retryAt: Date?
+        if let serverRetryAt, let minimumRetryDate {
+            retryAt = max(serverRetryAt, minimumRetryDate)
+        } else {
+            retryAt = serverRetryAt ?? minimumRetryDate
+        }
+        guard exhausted || statusCode == 429 || serverRetryAt != nil else {
             return "GitHub 拒绝了更新检查（HTTP \(statusCode)）。这不一定是请求额度问题，请稍后重试。"
         }
         let reason = exhausted

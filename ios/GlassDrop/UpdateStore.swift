@@ -228,9 +228,23 @@ final class UpdateStore {
                 switch http.statusCode {
                 case 404: message = "找不到公开 Release 索引。请确认仓库已发布正式 IPA。"
                 case 403, 429:
-                    message = ReleaseMetadata.rateLimitMessage(statusCode: http.statusCode, headers: headers)
-                    if usingLegacyAPI, let retryAt = ReleaseMetadata.retryDate(statusCode: http.statusCode, headers: headers) {
-                        UserDefaults.standard.set(retryAt, forKey: key + ".legacy.retry")
+                    let minimumRetryDate: Date?
+                    if usingLegacyAPI, let attempt = UserDefaults.standard.object(forKey: key + ".legacy.attempt") as? Date {
+                        minimumRetryDate = attempt.addingTimeInterval(15 * 60)
+                    } else {
+                        minimumRetryDate = nil
+                    }
+                    message = ReleaseMetadata.rateLimitMessage(statusCode: http.statusCode, headers: headers,
+                                                              minimumRetryDate: minimumRetryDate)
+                    if usingLegacyAPI {
+                        let serverRetry = ReleaseMetadata.retryDate(statusCode: http.statusCode, headers: headers)
+                        if let attempt = UserDefaults.standard.object(forKey: key + ".legacy.attempt") as? Date {
+                            let localRetry = attempt.addingTimeInterval(15 * 60)
+                            let effectiveRetry = max(serverRetry ?? localRetry, localRetry)
+                            UserDefaults.standard.set(effectiveRetry, forKey: key + ".legacy.retry")
+                        } else if let serverRetry {
+                            UserDefaults.standard.set(serverRetry, forKey: key + ".legacy.retry")
+                        }
                     }
                 default: message = "更新检查失败（HTTP \(http.statusCode)）。"
                 }
