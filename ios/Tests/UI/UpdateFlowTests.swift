@@ -42,20 +42,26 @@ final class UpdateFlowTests: XCTestCase {
             XCTFail("Update download button must be accessible. UI status: " + String(labels.prefix(6000)))
             return
         }
+        print("GLASSDROP_UI_PHASE: tap verified update download")
         download.tap()
         // UIKit's root view identifier is not necessarily an accessibility element.
-        // Require real native share actions and the IPA preview, not a wrapper marker.
-        let nativeActions = app.descendants(matching: .any).matching(
-            NSPredicate(format: "label IN %@", argumentArray: [["Copy", "Save to Files", "拷贝", "复制", "存储到文件", "储存到文件"]]))
-        guard nativeActions.firstMatch.waitForExistence(timeout: 60) else {
+        // Use focused native-button queries rather than scanning every AX descendant.
+        print("GLASSDROP_UI_PHASE: wait for native share Copy button")
+        var hasNativeAction = app.buttons["Copy"].waitForExistence(timeout: 60)
+        if !hasNativeAction { hasNativeAction = app.buttons["Save to Files"].waitForExistence(timeout: 10) }
+        if !hasNativeAction { hasNativeAction = app.buttons["拷贝"].waitForExistence(timeout: 5) }
+        if !hasNativeAction { hasNativeAction = app.buttons["存储到文件"].waitForExistence(timeout: 5) }
+        guard hasNativeAction else {
             attach("GlassDrop-iPhone-share-diagnostic")
             let labels = app.staticTexts.allElementsBoundByIndex.map { $0.label }.joined(separator: " | ")
             XCTFail("Verified download must automatically present native system sharing. UI status: " + String(labels.prefix(6000)))
             return
         }
-        let packagePreview = app.descendants(matching: .any).matching(
+        print("GLASSDROP_UI_PHASE: native action found, verify downloaded IPA preview")
+        let packagePreview = app.staticTexts.matching(
             NSPredicate(format: "label CONTAINS %@", "GlassDrop-v")).firstMatch
         XCTAssertTrue(packagePreview.waitForExistence(timeout: 10), "System sharing must contain the downloaded IPA preview")
         attach("GlassDrop-iPhone-update-share")
+        print("GLASSDROP_UI_PHASE: native share screenshot captured")
     }
 }

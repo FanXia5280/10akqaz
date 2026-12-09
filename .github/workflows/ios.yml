@@ -189,9 +189,9 @@ jobs:
           PY
           )"
           if ! xcrun simctl list devices booted | grep -q "$device"; then xcrun simctl boot "$device"; fi
-          xcrun simctl bootstatus "$device" -b
+          xcrun simctl bootstatus "$device" -b 2>&1 | tee build/simulator-boot.log
           xcrun simctl status_bar "$device" override --time '9:41' --dataNetwork wifi --wifiMode active --wifiBars 3 --batteryState charged --batteryLevel 100
-          xcodebuild test -project ios/GlassDrop.xcodeproj -scheme GlassDrop -configuration Debug -sdk iphonesimulator -destination "id=$device" -parallel-testing-enabled NO -only-testing:GlassDropUITests -derivedDataPath "$PWD/build/Simulator" -resultBundlePath "$PWD/build/UITests.xcresult" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO MARKETING_VERSION=0.1.0 | tee build/simulator.log
+          xcodebuild test -project ios/GlassDrop.xcodeproj -scheme GlassDrop -configuration Debug -sdk iphonesimulator -destination "id=$device" -parallel-testing-enabled NO -only-testing:GlassDropUITests -derivedDataPath "$PWD/build/Simulator" -resultBundlePath "$PWD/build/UITests.xcresult" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO MARKETING_VERSION=0.1.0 2>&1 | tee build/simulator.log
           xcrun xcresulttool export attachments --path build/UITests.xcresult --output-path build/uitest-screenshots
           python3 ios/Tests/export-previews.py build/uitest-screenshots build
 
@@ -203,7 +203,12 @@ jobs:
           import pathlib, re
           count = 0
           for path in sorted(pathlib.Path('build').glob('*.log')):
-              errors = [line for line in path.read_text(errors='replace').splitlines() if re.search(r'\berror:|XCTAssert.*failed|Fatal error:|AssertionError', line)]
+              lines = path.read_text(errors='replace').splitlines()
+              if path.name in ('simulator.log', 'simulator-boot.log'):
+                  for line in lines[-60:]:
+                      escaped = line.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
+                      print('::notice title=' + path.name + ' tail::' + escaped)
+              errors = [line for line in lines if re.search(r'\berror:|XCTAssert.*failed|Fatal error:|AssertionError', line)]
               for line in errors:
                   if count >= 60:
                       break
