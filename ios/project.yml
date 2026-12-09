@@ -9,7 +9,7 @@ settings:
   base:
     SWIFT_VERSION: "6.0"
     IPHONEOS_DEPLOYMENT_TARGET: "26.0"
-    MARKETING_VERSION: "0.1.1"
+    MARKETING_VERSION: "0.1.2"
     CURRENT_PROJECT_VERSION: "1"
     TARGETED_DEVICE_FAMILY: "1,2"
     CODE_SIGN_STYLE: Manual
@@ -24,9 +24,14 @@ targets:
       - path: GlassDrop
         excludes:
           - Info.plist
+          - GlassDrop.entitlements
+    dependencies:
+      - target: GlassDropShareExtension
+        embed: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.glassdrop.app
+        CODE_SIGN_ENTITLEMENTS: GlassDrop/GlassDrop.entitlements
         PRODUCT_NAME: GlassDrop
         INFOPLIST_FILE: GlassDrop/Info.plist
         GENERATE_INFOPLIST_FILE: NO
@@ -36,5 +41,39 @@ targets:
         SWIFT_STRICT_CONCURRENCY: complete
         SWIFT_DEFAULT_ACTOR_ISOLATION: nonisolated
     scheme:
-      testTargets: []
+      testTargets: [GlassDropUITests]
       gatherCoverageData: false
+  GlassDropShareExtension:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: GlassDropShareExtension
+        excludes:
+          - Info.plist
+          - GlassDropShareExtension.entitlements
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.glassdrop.app.share
+        PRODUCT_NAME: GlassDropShareExtension
+        INFOPLIST_FILE: GlassDropShareExtension/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        INFOPLIST_EXPAND_BUILD_SETTINGS: YES
+        CODE_SIGN_ENTITLEMENTS: GlassDropShareExtension/GlassDropShareExtension.entitlements
+        APPLICATION_EXTENSION_API_ONLY: YES
+        SKIP_INSTALL: YES
+        SUPPORTS_MACCATALYST: NO
+        SWIFT_STRICT_CONCURRENCY: complete
+        SWIFT_DEFAULT_ACTOR_ISOLATION: nonisolated
+  GlassDropUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: Tests/UI
+    dependencies:
+      - target: GlassDrop
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.glassdrop.app.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: GlassDrop
+        SWIFT_STRICT_CONCURRENCY: complete

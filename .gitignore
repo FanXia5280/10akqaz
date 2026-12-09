@@ -1,4 +1,5 @@
 .tools/
+.dsh-handoffs/
 windows/build/
 build/
 dist/

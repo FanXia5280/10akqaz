@@ -1,5 +1,15 @@
 # GlassDrop 验证记录
 
+## 0.1.2 新需求集成
+
+- iOS 传输按钮使用各自独立的官方玻璃容器和 capsule，支持窄屏/大字体自动竖排；文件提供器协调读取和显式 movie/image/item 文件表示已集成。
+- 已加入 Share Extension 及匹配 App Group。主 App 不再移动分享文件：读取稳定 ID 排队，Windows 确认成功或用户明确取消后，先持久化确认再清理源文件。未连接、读失败、回滚或进程重启不会因读取操作删掉原件。
+- 应用内更新包含启动/手动检测底部窗口、真实流式下载、字节/百分比、取消、SHA-256 校验和下载后自动系统分享；无网页下载跳转。需要用户通过 LCsign 等工具自行签名，主 App 与 `.appex` 的 Team/profile/App Group 必须匹配。
+- 2026-12-09 Windows 新 EXE 完整编译、系统 DLL 依赖检查、实际 GUI 启动/四页切换/正常关闭以及当前源码的全部 HTTPS 回归通过；64 MiB 下载和 2.5 MiB Unicode 续传均核对字节及 SHA-256。防火墙自动规则的实际 COM 回读差异正在修正，尚不宣称新便携版连接准备测试通过。
+- 新增独立 Swift 分享写入器、持久化读队列/文件导入及更新下载测试，并加入 Xcode 26 归档与 XCUITest 截图工作流。Windows 静态检查已通过，实际 Swift/Xcode/模拟器验证结果将在 CI 完成后补充。
+
+以下为已验证的历史基线，不能替代新版本验证。
+
 ## 0.1.1 连接与输入界面修复
 
 2026-12-08 用户真机反馈获取证书失败。现场确认 Windows 服务监听 `0.0.0.0:39875`，当前以太网为专用网络，防火墙开启且 `NotifyOnListen=False`；没有任何 GlassDrop 应用入站允许规则。已为实际运行的 EXE 添加 `GlassDrop-LAN-HTTPS` 规则，限制为 Private、LocalSubnet、TCP 39875 和精确程序路径。

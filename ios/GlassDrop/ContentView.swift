@@ -2,6 +2,7 @@ import SwiftUI
 import PhotosUI
 import UniformTypeIdentifiers
 import QuickLook
+import UIKit
 
 struct ContentView: View {
     @Bindable var store: TransferStore
@@ -40,6 +41,11 @@ struct ContentView: View {
         .alert("GlassDrop", isPresented: Binding(get: { store.errorMessage != nil }, set: { if !$0 { store.errorMessage = nil } })) {
             Button("知道了", role: .cancel) { store.errorMessage = nil }
         } message: { Text(store.errorMessage ?? "") }
+        .sheet(isPresented: $updates.showUpdateSheet) {
+            UpdateSheet(updates: updates)
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
+        }
     }
 }
 
@@ -77,64 +83,62 @@ private struct TransferView: View {
 
     var body: some View {
         ScrollView {
-            GlassEffectContainer(spacing: 20) {
-                VStack(alignment: .leading, spacing: 22) {
-                    hero
-                    actions
-                    if !store.remoteFiles.isEmpty {
-                        sectionHeading("Windows 待接收", detail: "仅列出电脑上主动选择的文件")
-                        ForEach(store.remoteFiles.filter { !["cancelled", "error"].contains($0.state) }) { file in
-                            GlassCard {
-                                HStack(spacing: 14) {
-                                    fileIcon(file.name)
-                                    VStack(alignment: .leading, spacing: 5) {
-                                        Text(file.name).font(.headline).lineLimit(2)
-                                        Text(sizeText(file.size)).font(.caption).foregroundStyle(.secondary)
-                                    }
-                                    Spacer(minLength: 4)
-                                    Button { store.receive(file) } label: { Image(systemName: "arrow.down") }
-                                        .buttonStyle(.glassProminent)
-                                        .disabled(!store.connected || file.state == "preparing" || file.state == "error" || receiving(file))
-                                        .accessibilityLabel("接收 \(file.name)")
-                                }
-                            }
-                        }
-                    }
-                    if !store.transfers.isEmpty {
-                        sectionHeading("传输记录", detail: "断线后点击重试，可在当前会话继续")
-                        ForEach(store.transfers) { item in
-                            TransferCard(item: item, pause: { store.pause(item.id) }, cancel: { store.cancel(item.id) },
-                                         retry: { store.retry(item.id) }, preview: { previewURL = item.localURL })
-                        }
-                    }
-                    if !store.receivedFiles.isEmpty {
-                        sectionHeading("收到的文件", detail: "保存在「文件」App → 我的 iPhone → GlassDrop")
+            VStack(alignment: .leading, spacing: 22) {
+                hero
+                actions
+                if !store.remoteFiles.isEmpty {
+                    sectionHeading("Windows 待接收", detail: "仅列出电脑上主动选择的文件")
+                    ForEach(store.remoteFiles.filter { !["cancelled", "error"].contains($0.state) }) { file in
                         GlassCard {
-                            VStack(spacing: 16) {
-                                ForEach(store.receivedFiles, id: \.self) { url in
-                                    HStack {
-                                        Button { previewURL = url } label: {
-                                            HStack(spacing: 12) {
-                                                Image(systemName: "doc.fill").foregroundStyle(.blue)
-                                                Text(url.lastPathComponent).lineLimit(1).foregroundStyle(.primary)
-                                            }
-                                        }.buttonStyle(.plain)
-                                        Spacer(minLength: 8)
-                                        ShareLink(item: url) { Image(systemName: "square.and.arrow.up") }
-                                            .buttonStyle(.glass).accessibilityLabel("分享 \(url.lastPathComponent)")
-                                    }
+                            HStack(spacing: 14) {
+                                fileIcon(file.name)
+                                VStack(alignment: .leading, spacing: 5) {
+                                    Text(file.name).font(.headline).lineLimit(2)
+                                    Text(sizeText(file.size)).font(.caption).foregroundStyle(.secondary)
+                                }
+                                Spacer(minLength: 4)
+                                Button { store.receive(file) } label: { Image(systemName: "arrow.down") }
+                                    .buttonStyle(.glassProminent)
+                                    .disabled(!store.connected || file.state == "preparing" || file.state == "error" || receiving(file))
+                                    .accessibilityLabel("接收 \(file.name)")
+                            }
+                        }
+                    }
+                }
+                if !store.transfers.isEmpty {
+                    sectionHeading("传输记录", detail: "断线后点击重试，可在当前会话继续")
+                    ForEach(store.transfers) { item in
+                        TransferCard(item: item, pause: { store.pause(item.id) }, cancel: { store.cancel(item.id) },
+                                     retry: { store.retry(item.id) }, preview: { previewURL = item.localURL })
+                    }
+                }
+                if !store.receivedFiles.isEmpty {
+                    sectionHeading("收到的文件", detail: "保存在「文件」App → 我的 iPhone → GlassDrop")
+                    GlassCard {
+                        VStack(spacing: 16) {
+                            ForEach(store.receivedFiles, id: \.self) { url in
+                                HStack {
+                                    Button { previewURL = url } label: {
+                                        HStack(spacing: 12) {
+                                            Image(systemName: "doc.fill").foregroundStyle(.blue)
+                                            Text(url.lastPathComponent).lineLimit(1).foregroundStyle(.primary)
+                                        }
+                                    }.buttonStyle(.plain)
+                                    Spacer(minLength: 8)
+                                    ShareLink(item: url) { Image(systemName: "square.and.arrow.up") }
+                                        .buttonStyle(.glass).accessibilityLabel("分享 \(url.lastPathComponent)")
                                 }
                             }
                         }
                     }
-                    if store.transfers.isEmpty && store.remoteFiles.isEmpty && store.receivedFiles.isEmpty {
-                        ContentUnavailableView("让文件轻盈流动", systemImage: "arrow.triangle.2.circlepath",
-                            description: Text("配对后，选择文件或照片即可发送。\nWindows 选中的文件会出现在这里。"))
-                    }
-                    Text("传输时请保持 GlassDrop 在前台。文件直接走局域网 HTTPS，不经过云端。")
-                        .font(.footnote).foregroundStyle(.secondary).padding(.horizontal, 4)
-                }.padding(20)
-            }
+                }
+                if store.transfers.isEmpty && store.remoteFiles.isEmpty && store.receivedFiles.isEmpty {
+                    ContentUnavailableView("让文件轻盈流动", systemImage: "arrow.triangle.2.circlepath",
+                        description: Text("配对后，选择文件或照片即可发送。\nWindows 选中的文件会出现在这里。"))
+                }
+                Text("传输时请保持 GlassDrop 在前台。文件直接走局域网 HTTPS，不经过云端。")
+                    .font(.footnote).foregroundStyle(.secondary).padding(.horizontal, 4)
+            }.padding(20)
         }
         .background { GlassBackground() }
         .navigationTitle("传输")
@@ -179,19 +183,52 @@ private struct TransferView: View {
     }
 
     private var actions: some View {
-        HStack(spacing: 12) {
-            Button { showFileImporter = true } label: {
-                Label("选择文件", systemImage: "folder").frame(maxWidth: .infinity).padding(.vertical, 8)
-            }.buttonStyle(.glassProminent)
-            PhotosPicker(selection: $photos, maxSelectionCount: 10, matching: .any(of: [.images, .videos])) {
-                Label("照片与视频", systemImage: "photo.on.rectangle").frame(maxWidth: .infinity).padding(.vertical, 8)
-            }.buttonStyle(.glass)
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 12) {
+                filePickerButton(horizontal: true)
+                photoPickerButton(horizontal: true)
+            }
+            .fixedSize(horizontal: true, vertical: false)
+            VStack(spacing: 12) {
+                filePickerButton(horizontal: false)
+                photoPickerButton(horizontal: false)
+            }
         }
+        .frame(maxWidth: .infinity)
         .disabled(!store.connected || store.connectionBusy || store.isImporting)
         .overlay(alignment: .bottom) {
             if store.isImporting { ProgressView("正在导入…").font(.caption).offset(y: 24) }
         }
         .padding(.bottom, store.isImporting ? 24 : 0)
+    }
+
+    private func filePickerButton(horizontal: Bool) -> some View {
+        // Separate containers keep the official glass surfaces from merging at the gap.
+        GlassEffectContainer(spacing: 0) {
+            Button { showFileImporter = true } label: {
+                Label("选择文件", systemImage: "folder")
+                    .fixedSize(horizontal: horizontal, vertical: true)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 8)
+            }
+            .buttonStyle(.glassProminent)
+            .buttonBorderShape(.capsule)
+            .accessibilityIdentifier("transfer-select-files")
+        }
+    }
+
+    private func photoPickerButton(horizontal: Bool) -> some View {
+        GlassEffectContainer(spacing: 0) {
+            PhotosPicker(selection: $photos, maxSelectionCount: 10, matching: .any(of: [.images, .videos])) {
+                Label("照片与视频", systemImage: "photo.on.rectangle")
+                    .fixedSize(horizontal: horizontal, vertical: true)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 8)
+            }
+            .buttonStyle(.glass)
+            .buttonBorderShape(.capsule)
+            .accessibilityIdentifier("transfer-select-photos")
+        }
     }
 
     private func receiving(_ file: RemoteFile) -> Bool {
@@ -473,11 +510,15 @@ private struct SettingsView: View {
                             Toggle("启动时自动检查更新", isOn: $updates.automatic)
                             Text("每次启动检查正式版；持续使用时，每 12 小时在前台复查。")
                                 .font(.caption).foregroundStyle(.secondary)
-                            HStack {
-                                Button("保存设置") { updates.saveConfiguration() }.buttonStyle(.glass)
-                                Button { Task { await updates.check() } } label: {
-                                    if updates.checking { ProgressView() } else { Text("立即检查") }
-                                }.buttonStyle(.glassProminent)
+                            ViewThatFits(in: .horizontal) {
+                                HStack(spacing: 12) {
+                                    saveConfigurationButton
+                                    checkForUpdatesButton
+                                }.fixedSize(horizontal: true, vertical: false)
+                                VStack(alignment: .leading, spacing: 12) {
+                                    saveConfigurationButton
+                                    checkForUpdatesButton
+                                }
                             }
                             Text(updates.message).font(.footnote).foregroundStyle(updates.hasUpdate ? Color.blue : Color.secondary)
                             if let date = updates.lastChecked {
@@ -486,28 +527,31 @@ private struct SettingsView: View {
                             }
                             Text("仅访问公开 GitHub Releases，不上传文件、配对信息或设备信息。构建时可预置仓库，也可在此修改。")
                                 .font(.caption).foregroundStyle(.secondary)
-                        }.disabled(updates.checking)
+                        }.disabled(updates.checking || updates.downloadInProgress)
                     }
-                    if let release = updates.latest {
+                    if updates.hasUpdate, let release = updates.latest {
                         GlassCard {
                             VStack(alignment: .leading, spacing: 14) {
-                                Label(release.name ?? release.tag_name, systemImage: updates.hasUpdate ? "sparkles" : "checkmark.seal")
+                                Label("新版本 \(release.tag_name)", systemImage: "sparkles")
                                     .font(.headline)
-                                if let body = release.body, !body.isEmpty {
-                                    Text(body).font(.subheadline).textSelection(.enabled)
+                                if let name = release.name, !name.isEmpty {
+                                    Text(name).font(.subheadline)
                                 }
-                                if let url = updates.releaseURL(release) {
-                                    Link(destination: url) { Label("打开 GitHub 发布页", systemImage: "safari") }.buttonStyle(.glassProminent)
+                                if let asset = updates.updateAsset {
+                                    Text("\(asset.name) · \(sizeText(asset.size))")
+                                        .font(.caption).foregroundStyle(.secondary)
+                                        .fixedSize(horizontal: false, vertical: true)
                                 }
-                                ForEach(release.ipaAssets) { asset in
-                                    if let url = updates.assetURL(asset) {
-                                        Link(destination: url) {
-                                            Label("\(asset.name) · \(sizeText(asset.size))", systemImage: "arrow.down.doc")
-                                                .lineLimit(2)
-                                        }.buttonStyle(.glass)
+                                GlassEffectContainer(spacing: 0) {
+                                    Button { updates.showUpdateSheet = true } label: {
+                                        Label(updateButtonTitle, systemImage: updates.downloadedIPA == nil ? "arrow.down.circle" : "square.and.arrow.up")
+                                            .fixedSize(horizontal: false, vertical: true)
+                                            .frame(maxWidth: .infinity)
                                     }
+                                    .buttonStyle(.glassProminent)
+                                    .buttonBorderShape(.capsule)
                                 }
-                                Text("下载新版 IPA 后，使用你自己的签名工具重新签名并安装。iOS 不支持由本应用直接自更新或自动安装 IPA。")
+                                Text("下载完成后，从系统分享中选择LCsign签名安装")
                                     .font(.caption).foregroundStyle(.secondary)
                             }
                         }
@@ -526,6 +570,228 @@ private struct SettingsView: View {
         .background { GlassBackground() }
         .navigationTitle("设置")
     }
+
+    private var saveConfigurationButton: some View {
+        GlassEffectContainer(spacing: 0) {
+            Button("保存设置") { updates.saveConfiguration() }
+                .buttonStyle(.glass)
+                .buttonBorderShape(.capsule)
+        }
+    }
+
+    private var checkForUpdatesButton: some View {
+        GlassEffectContainer(spacing: 0) {
+            Button { Task { await updates.check() } } label: {
+                if updates.checking {
+                    ProgressView().accessibilityLabel("正在检查更新")
+                } else {
+                    Text("立即检查")
+                }
+            }
+            .buttonStyle(.glassProminent)
+            .buttonBorderShape(.capsule)
+        }
+    }
+
+    private var updateButtonTitle: String {
+        if updates.downloadInProgress { return "查看下载进度" }
+        if updates.downloadedIPA != nil { return "打开更新 / 用LCsign签名" }
+        return "查看新版 / 下载更新"
+    }
+}
+
+@MainActor
+private struct UpdateSheet: View {
+    @Bindable var updates: UpdateStore
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 22) {
+                    releaseDetails
+                    downloadState
+                    if let error = updates.downloadError {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Label("下载失败", systemImage: "exclamationmark.triangle.fill")
+                                .font(.headline)
+                            Text(error).font(.subheadline).textSelection(.enabled)
+                        }
+                        .foregroundStyle(.red)
+                        .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Text("下载完成后，从系统分享中选择LCsign签名安装")
+                        .font(.subheadline).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    downloadActions
+                    if let notes = updates.latest?.body, !notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        VStack(alignment: .leading, spacing: 12) {
+                            Text("更新内容").font(.headline)
+                            Text(notes).font(.subheadline).textSelection(.enabled)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(20)
+            }
+            .background { GlassBackground() }
+            .accessibilityIdentifier("update-sheet")
+            .navigationTitle("检测到新版本")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("关闭", systemImage: "xmark") { dismiss() }
+                        .disabled(updates.downloadInProgress)
+                }
+            }
+        }
+        .interactiveDismissDisabled(updates.downloadInProgress)
+        .sheet(item: $updates.shareItem) { item in
+            UpdateActivityView(url: item.url)
+                .ignoresSafeArea()
+        }
+    }
+
+    @ViewBuilder
+    private var releaseDetails: some View {
+        if let release = updates.latest {
+            VStack(alignment: .leading, spacing: 10) {
+                Label(release.name ?? "GlassDrop \(release.tag_name)", systemImage: "sparkles")
+                    .font(.title2.bold())
+                    .fixedSize(horizontal: false, vertical: true)
+                Text("新版本 \(release.tag_name) · 当前 \(updates.currentVersion)（\(updates.currentBuild)）")
+                    .font(.subheadline).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                if let asset = updates.updateAsset {
+                    Label("\(asset.name) · \(sizeText(asset.size))", systemImage: "doc.zipper")
+                        .font(.footnote).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var downloadState: some View {
+        if updates.downloadInProgress {
+            VStack(alignment: .leading, spacing: 12) {
+                ViewThatFits(in: .horizontal) {
+                    HStack {
+                        downloadPhase
+                        Spacer(minLength: 12)
+                        downloadPercentage
+                    }
+                    VStack(alignment: .leading, spacing: 8) {
+                        downloadPhase
+                        downloadPercentage
+                    }
+                }
+                ProgressView(value: updates.downloadProgress)
+                    .accessibilityLabel("更新下载进度")
+                Text(byteProgressText)
+                    .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                if !updates.downloadStatus.isEmpty {
+                    Text(updates.downloadStatus).font(.footnote).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        } else if let url = updates.downloadedIPA {
+            VStack(alignment: .leading, spacing: 8) {
+                Label("下载完成", systemImage: "checkmark.circle.fill")
+                    .font(.headline).foregroundStyle(.green)
+                Text(url.lastPathComponent).font(.footnote).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        } else if !updates.downloadStatus.isEmpty, updates.downloadError == nil {
+            Text(updates.downloadStatus).font(.footnote).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var downloadPhase: some View {
+        HStack(spacing: 8) {
+            if updates.isVerifyingDownload { ProgressView().controlSize(.small) }
+            Text(updates.isVerifyingDownload ? "正在校验" : "正在下载")
+                .font(.headline)
+                .fixedSize(horizontal: true, vertical: true)
+        }
+    }
+
+    private var downloadPercentage: some View {
+        Text(updates.downloadProgress, format: .percent.precision(.fractionLength(0)))
+            .font(.headline.monospacedDigit())
+            .fixedSize()
+            .accessibilityLabel("已下载百分比")
+            .accessibilityValue(Text(updates.downloadProgress, format: .percent.precision(.fractionLength(0))))
+    }
+
+    private var byteProgressText: String {
+        let downloaded = sizeText(UInt64(clamping: updates.downloadedBytes))
+        guard updates.downloadTotalBytes > 0 else { return "已下载 \(downloaded) · 正在获取总大小" }
+        return "\(downloaded) / \(sizeText(UInt64(clamping: updates.downloadTotalBytes)))"
+    }
+
+    @ViewBuilder
+    private var downloadActions: some View {
+        VStack(spacing: 12) {
+            if updates.downloadInProgress {
+                Button("取消下载", role: .cancel) { updates.cancelDownload() }
+                    .buttonStyle(.glass)
+                    .buttonBorderShape(.capsule)
+                    .frame(maxWidth: .infinity)
+            } else if updates.downloadedIPA != nil {
+                Button { updates.shareDownloadedUpdate() } label: {
+                    Label("再次分享 / 用LCsign打开", systemImage: "square.and.arrow.up")
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 6)
+                }
+                .buttonStyle(.glassProminent)
+                .buttonBorderShape(.capsule)
+            } else {
+                Button { Task { await updates.downloadUpdate() } } label: {
+                    Label(updates.downloadError == nil ? "下载更新" : "重试下载", systemImage: "arrow.down.circle")
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 6)
+                }
+                .buttonStyle(.glassProminent)
+                .buttonBorderShape(.capsule)
+                .accessibilityIdentifier("update-download")
+                .disabled(updates.updateAsset == nil)
+                if updates.downloadError != nil {
+                    Button("取消", role: .cancel) {
+                        updates.cancelDownload()
+                        dismiss()
+                    }
+                    .buttonStyle(.glass)
+                    .buttonBorderShape(.capsule)
+                }
+            }
+        }
+        if updates.updateAsset == nil, updates.downloadedIPA == nil {
+            Text("此版本暂无可下载的 IPA，请稍后重新检查更新。")
+                .font(.footnote).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
+@MainActor
+private struct UpdateActivityView: UIViewControllerRepresentable {
+    let url: URL
+
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        let controller = UIActivityViewController(activityItems: [url], applicationActivities: nil)
+        // SwiftUI owns presentation; use a native sheet without an iPad popover anchor.
+        controller.modalPresentationStyle = .pageSheet
+        controller.view.accessibilityIdentifier = "update-system-share"
+        return controller
+    }
+
+    func updateUIViewController(_ uiViewController: UIActivityViewController, context: Context) {}
 }
 
 @MainActor

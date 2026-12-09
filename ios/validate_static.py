@@ -71,7 +71,7 @@ def swift_structure(text, name):
 
 def main():
     swift_files = sorted(APP.glob("*.swift"))
-    check(len(swift_files) == 8, "8 Swift source files present")
+    check(len(swift_files) == 10, "10 Swift source files present")
     sources = {p.name: p.read_text(encoding="utf-8-sig") for p in swift_files}
     for name, source in sources.items():
         check(not re.search(r"^(<<<<<<<|=======|>>>>>>>)", source, re.M), f"{name}: no conflict markers")
@@ -140,6 +140,30 @@ def main():
           "official SwiftUI Liquid Glass calls present")
     check("runAutomaticChecks()" in sources["UpdateStore.swift"] and "12 * 60 * 60" in sources["UpdateStore.swift"],
           "foreground update monitor and twelve-hour throttle present")
+    check(all(f"FileRepresentation(importedContentType: .{kind})" in sources["FileIO.swift"]
+              for kind in ("movie", "image", "item")),
+          "PhotosPicker explicitly accepts movies, images and generic file representations")
+    inbox = sources["AppGroupInbox.swift"]
+    check("static func readPending()" in inbox and "static func acknowledge(" in inbox and
+          "moveItem" not in inbox and "renameat(completedFD" in inbox,
+          "share queue reads are non-destructive and receipts precede source cleanup")
+    check("await consumeShareInbox()" in store and "sharedQueueFiles" in store,
+          "foreground connection recovery reads the stable shared queue")
+    extension = ROOT / "GlassDropShareExtension"
+    for path in sorted(extension.glob("*.swift")):
+        source = path.read_text(encoding="utf-8-sig")
+        swift_structure(source, path.name)
+        print("PASS", path.name + ": lexical structure")
+    for path in (APP / "GlassDrop.entitlements", extension / "GlassDropShareExtension.entitlements"):
+        values = plistlib.loads(path.read_bytes())
+        check(values.get("com.apple.security.application-groups") == ["group.com.glassdrop.shared"],
+              path.name + ": matching App Group")
+    share_info = plistlib.loads((extension / "Info.plist").read_bytes())
+    check(share_info["NSExtension"]["NSExtensionPointIdentifier"] == "com.apple.share-services" and
+          "public.item" in share_info["NSExtension"]["NSExtensionAttributes"]["NSExtensionActivationRule"],
+          "native Share Extension activation rule present")
+    check("- target: GlassDropShareExtension" in project and "embed: true" in project,
+          "the main app embeds the system Share Extension")
     print("RESULT: static checks passed. Swift syntax/typechecking, XcodeGen generation, actool, code signing, simulator and device behavior remain unverified.")
 
 

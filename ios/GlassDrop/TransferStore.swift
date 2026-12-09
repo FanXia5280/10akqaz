@@ -51,6 +51,8 @@ final class TransferStore {
     @ObservationIgnored private var lastProgress: [UUID: (Date, UInt64)] = [:]
     @ObservationIgnored private var connectionID = UUID()
     @ObservationIgnored private var stoppingTransfers = false
+    @ObservationIgnored private var sharedQueueFiles: [UUID: AppGroupInbox.PendingFile] = [:]
+    @ObservationIgnored private var lastShareError: String?
 
     let receivedDirectory: URL
     let stagingDirectory: URL
@@ -80,14 +82,42 @@ final class TransferStore {
                 await reconnect()
             }
         } catch { errorMessage = friendlyError(error) }
+        await consumeShareInbox()
         beginPolling()
+    }
+
+    private func consumeShareInbox() async {
+        guard sceneActive, connected, computer != nil, !isImporting else { return }
+        var errors: [String] = []
+        // If a local receipt write failed after remote success/cancellation, retry only
+        // that cleanup, not the upload. Keep the original source until it succeeds.
+        for (id, file) in Array(sharedQueueFiles) where item(id)?.phase == .completed || item(id)?.phase == .cancelled {
+            do {
+                try AppGroupInbox.acknowledge(file)
+                sharedQueueFiles[id] = nil
+                update(id) { $0.localURL = nil }
+            } catch { errors.append("分享副本仍保留：\(error.localizedDescription)") }
+        }
+        let result = AppGroupInbox.readPending()
+        errors.append(contentsOf: result.errors)
+        var added = false
+        for file in result.files where !transfers.contains(where: { $0.id == file.id }) {
+            do {
+                try queueUpload(file.url, name: file.name, id: file.id, sharedFile: file)
+                added = true
+            } catch { errors.append("\(file.name)：\(friendlyError(error))") }
+        }
+        let message = errors.isEmpty ? nil : errors.joined(separator: "\n")
+        if let message, message != lastShareError { errorMessage = message }
+        lastShareError = message
+        if added { selectedTab = 0 }
     }
 
     func onSceneChange(active: Bool) {
         sceneActive = active
         if active {
             beginPolling()
-            if computer != nil { Task { await refreshRemoteFiles(silent: true) } }
+            if computer != nil { Task { await refreshRemoteFiles(silent: true); await consumeShareInbox() } }
             refreshLocalFiles()
             launchQueuedUploads()
         } else {
@@ -112,7 +142,7 @@ final class TransferStore {
         guard !connectionBusy else { return }
         connectionBusy = true
         candidate = nil; certificateConfirmed = false
-        defer { connectionBusy = false }
+        defer { connectionBusy = false; launchQueuedUploads() }
         do {
             let endpoint = try enteredEndpoint()
             connectionMessage = "正在连接 \(endpoint.host):\(endpoint.port)，获取证书指纹…"
@@ -134,7 +164,7 @@ final class TransferStore {
         let name = deviceName.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty, name.utf8.count <= 128 else { errorMessage = "设备名称应为 1–128 字节。"; return }
         connectionBusy = true
-        defer { connectionBusy = false }
+        defer { connectionBusy = false; launchQueuedUploads() }
         do {
             let unpaired = LANClient(endpoint: candidate.endpoint, pin: candidate.fingerprint)
             let info = try await unpaired.info()
@@ -156,6 +186,7 @@ final class TransferStore {
             connectionMessage = "已安全连接到 \(computer.name)"
             selectedTab = 0
             await refreshRemoteFiles(silent: true)
+            await consumeShareInbox()
         } catch {
             connectionMessage = friendlyError(error)
             errorMessage = friendlyError(error)
@@ -165,7 +196,7 @@ final class TransferStore {
     func reconnect() async {
         guard let computer, !connectionBusy else { return }
         connectionBusy = true
-        defer { connectionBusy = false }
+        defer { connectionBusy = false; launchQueuedUploads() }
         connectionID = UUID()
         connected = false
         await stopTransfers(message: "连接地址变更，传输已暂停，可点击继续。")
@@ -178,6 +209,7 @@ final class TransferStore {
             remoteFiles = try await client.files()
             self.client = client; connected = true
             connectionMessage = "已安全连接到 \(computer.name)"
+            await consumeShareInbox()
         } catch {
             connected = false
             connectionMessage = friendlyError(error)
@@ -199,7 +231,7 @@ final class TransferStore {
     func forgetComputer(revoke: Bool) async {
         guard !connectionBusy else { return }
         connectionBusy = true
-        defer { connectionBusy = false }
+        defer { connectionBusy = false; launchQueuedUploads() }
         connectionID = UUID()
         connected = false
         await stopTransfers(message: "配对已停止，传输已暂停。")
@@ -228,6 +260,7 @@ final class TransferStore {
             connectionMessage = "已安全连接到 \(computer?.name ?? "Windows")"
             launchQueuedUploads()
             retryPendingAcknowledgements()
+            await consumeShareInbox()
         } catch {
             guard !Task.isCancelled, generation == connectionID, computer != nil else { return }
             connected = false
@@ -247,7 +280,11 @@ final class TransferStore {
     }
 
     func importFiles(_ urls: [URL]) async {
-        guard !isImporting, connected, !connectionBusy else { return }
+        guard !isImporting else { errorMessage = "正在导入上一批文件，请稍候。"; return }
+        guard connected, !connectionBusy, computer != nil else {
+            errorMessage = "请先在“连接”页面连接 Windows，再导入要发送的文件。"
+            return
+        }
         let generation = connectionID
         isImporting = true
         defer { isImporting = false }
@@ -269,7 +306,11 @@ final class TransferStore {
     }
 
     func importPhotos(_ items: [PhotosPickerItem]) async {
-        guard !isImporting, connected, !connectionBusy else { return }
+        guard !isImporting else { errorMessage = "正在导入上一批文件，请稍候。"; return }
+        guard connected, !connectionBusy, computer != nil else {
+            errorMessage = "请先连接 Windows，然后再导入照片或视频。"
+            return
+        }
         let generation = connectionID
         isImporting = true
         defer { isImporting = false }
@@ -295,12 +336,17 @@ final class TransferStore {
         }
     }
 
-    private func queueUpload(_ url: URL) throws {
-        let id = UUID()
+    private func queueUpload(_ url: URL, name: String? = nil, id: UUID = UUID(),
+                             sharedFile: AppGroupInbox.PendingFile? = nil) throws {
+        guard !transfers.contains(where: { $0.id == id }) else { return }
         let size = try FileIO.size(of: url)
-        transfers.insert(TransferItem(id: id, name: url.lastPathComponent, direction: .sending,
+        if let sharedFile {
+            guard sharedFile.size == size else { throw GlassError.integrity }
+            sharedQueueFiles[id] = sharedFile
+        }
+        transfers.insert(TransferItem(id: id, name: safeName(name ?? url.lastPathComponent), direction: .sending,
             size: size, localURL: url, computerID: computer?.id), at: 0)
-        runUpload(id)
+        launchQueuedUploads()
     }
 
     private var activeUploadCount: Int {
@@ -426,14 +472,38 @@ final class TransferStore {
     }
 
     private func finishUpload(_ id: UUID, message: String) {
-        if let url = item(id)?.localURL { discardOutgoingCopy(url) }
-        update(id) { $0.phase = .completed; $0.transferred = $0.size; $0.message = message; $0.localURL = nil }
+        let removed = item(id)?.localURL.map { discardOutgoingCopy($0, transferID: id) } ?? true
+        update(id) {
+            $0.phase = .completed; $0.transferred = $0.size; $0.message = message
+            if removed { $0.localURL = nil }
+        }
     }
 
-    private func discardOutgoingCopy(_ url: URL) {
+    @discardableResult
+    private func discardOutgoingCopy(_ url: URL, transferID: UUID) -> Bool {
+        if let sharedFile = sharedQueueFiles[transferID] {
+            do {
+                try AppGroupInbox.acknowledge(sharedFile)
+                sharedQueueFiles[transferID] = nil
+                return true
+            } catch {
+                errorMessage = "传输已结束，但分享副本仍安全保留：\(friendlyError(error))"
+                return false
+            }
+        }
         let folder = url.deletingLastPathComponent().standardizedFileURL
-        guard folder.deletingLastPathComponent().standardizedFileURL == outgoingDirectory.standardizedFileURL else { return }
-        try? FileManager.default.removeItem(at: folder)
+        guard folder.deletingLastPathComponent().standardizedFileURL == outgoingDirectory.standardizedFileURL,
+              UUID(uuidString: folder.lastPathComponent) != nil else { return false }
+        do {
+            if !FileManager.default.fileExists(atPath: folder.path) { return true }
+            let values = try folder.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
+            guard values.isDirectory == true, values.isSymbolicLink != true else { return false }
+            try FileManager.default.removeItem(at: folder)
+            return true
+        } catch {
+            errorMessage = "临时副本尚未清理：\(friendlyError(error))"
+            return false
+        }
     }
 
     private func sendAcknowledgement(_ item: TransferItem, client: LANClient) async {
@@ -549,8 +619,9 @@ final class TransferStore {
                 } else if self.item(id)?.remoteID != nil {
                     message = "本机已取消；请在原 Windows 上清理未完成的暂存文件。"
                 }
-                if let url = item.localURL { self.discardOutgoingCopy(url) }
-                self.update(id) { $0.localURL = nil }
+                if let url = item.localURL, self.discardOutgoingCopy(url, transferID: id) {
+                    self.update(id) { $0.localURL = nil }
+                }
                 if item.phase == .verifying { message += "\n若 Windows 已完成校验，最终文件可能已保存。" }
             } else {
                 do { try FileManager.default.removeItem(at: self.stagingDirectory.appendingPathComponent(id.uuidString + ".part")) }

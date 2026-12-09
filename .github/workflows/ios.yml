@@ -52,6 +52,30 @@ jobs:
           xcrun swiftc -swift-version 6 ios/GlassDrop/Models.swift ios/Tests/ConnectionDiagnosticsTests.swift -o build/connection-diagnostics-tests 2>&1 | tee build/connection-diagnostics.log
           build/connection-diagnostics-tests | tee -a build/connection-diagnostics.log
 
+      - name: Test in-app update downloads
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          set -euo pipefail
+          xcrun swiftc -swift-version 6 -target "$(uname -m)-apple-macosx14.0" ios/GlassDrop/Models.swift ios/GlassDrop/FileIO.swift ios/GlassDrop/UpdateDownloader.swift ios/Tests/UpdateDownloadTests.swift -o build/update-download-tests 2>&1 | tee build/update-download-tests.log
+          build/update-download-tests | tee -a build/update-download-tests.log
+
+      - name: Test durable share queue and file imports
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          set -euo pipefail
+          xcrun swiftc -swift-version 6 -strict-concurrency=complete -target "$(uname -m)-apple-macosx14.0" ios/GlassDrop/Models.swift ios/GlassDrop/FileIO.swift ios/GlassDrop/AppGroupInbox.swift ios/Tests/AppGroupInboxTests.swift -o build/share-inbox-tests 2>&1 | tee build/share-inbox-tests.log
+          build/share-inbox-tests | tee -a build/share-inbox-tests.log
+
+      - name: Test system share extension imports
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          set -euo pipefail
+          xcrun swiftc -swift-version 6 -strict-concurrency=complete -target "$(uname -m)-apple-macosx14.0" ios/GlassDropShareExtension/ShareInboxWriter.swift ios/Tests/ShareInboxWriterTests.swift -o build/share-inbox-writer-tests 2>&1 | tee build/share-inbox-writer-tests.log
+          build/share-inbox-writer-tests | tee -a build/share-inbox-writer-tests.log
+
       - name: Generate the Xcode project
         working-directory: ios
         shell: bash
@@ -71,11 +95,11 @@ jobs:
           set -euo pipefail
           owner="${REPOSITORY%%/*}"
           repository="${REPOSITORY#*/}"
-          version="0.1.1"
+          version="0.1.2"
           if [ "$REF_TYPE" = tag ]; then
             version="${REF_NAME#v}"
             if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-              echo 'Use a stable version tag, for example v0.1.1.' >&2
+              echo 'Use a stable version tag, for example v0.1.2.' >&2
               exit 1
             fi
           fi
@@ -98,20 +122,6 @@ jobs:
             "GLASSDROP_GITHUB_REPO=$repository" \
             | tee build/xcodebuild.log
 
-      - name: Annotate compiler errors
-        if: failure()
-        shell: bash
-        run: |
-          python3 - <<'PY'
-          import pathlib, re
-          path = pathlib.Path('build/xcodebuild.log')
-          if path.exists():
-              errors = [line for line in path.read_text(errors='replace').splitlines() if re.search(r'\berror:', line)]
-              for line in errors[:30]:
-                  escaped = line.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
-                  print('::error::' + escaped)
-          PY
-
       - name: Package IPA for personal signing
         shell: bash
         env:
@@ -129,7 +139,7 @@ jobs:
           with path.open('rb') as stream:
               info = plistlib.load(stream)
           owner, repository = os.environ['REPOSITORY'].split('/', 1)
-          version = os.environ['REF_NAME'][1:] if os.environ['REF_TYPE'] == 'tag' else '0.1.1'
+          version = os.environ['REF_NAME'][1:] if os.environ['REF_TYPE'] == 'tag' else '0.1.2'
           expected = {
               'CFBundleIdentifier': 'com.glassdrop.app',
               'CFBundleExecutable': 'GlassDrop',
@@ -143,17 +153,27 @@ jobs:
                   raise SystemExit(f'Archive metadata mismatch for {key}: {info.get(key)!r} != {value!r}')
           if not (path.parent / info['CFBundleExecutable']).is_file():
               raise SystemExit('The archive has no app executable.')
-          print('PASS: archived version, executable, and GitHub update repository match this build.')
+          extension = path.parent / 'PlugIns/GlassDropShareExtension.appex'
+          with (extension / 'Info.plist').open('rb') as stream:
+              share = plistlib.load(stream)
+          for key, value in {'CFBundleIdentifier': 'com.glassdrop.app.share', 'CFBundleShortVersionString': version, 'CFBundleVersion': os.environ['BUILD_NUMBER']}.items():
+              if share.get(key) != value:
+                  raise SystemExit(f'Share Extension metadata mismatch for {key}: {share.get(key)!r} != {value!r}')
+          if share.get('NSExtension', {}).get('NSExtensionPointIdentifier') != 'com.apple.share-services':
+              raise SystemExit('The embedded extension is not registered for system sharing.')
+          if not (extension / share['CFBundleExecutable']).is_file():
+              raise SystemExit('The archive has no Share Extension executable.')
+          print('PASS: archived app, embedded Share Extension, versions, executables and update repository match this build.')
           PY
           mkdir -p build/package/Payload
           ditto "$app" build/package/Payload/GlassDrop.app
           (cd build/package && /usr/bin/zip -qry ../GlassDrop-unsigned.ipa Payload)
           (cd build && shasum -a 256 GlassDrop-unsigned.ipa > SHA256SUMS.txt)
+          cp ios/GlassDrop/GlassDrop.entitlements build/GlassDrop.entitlements
+          cp ios/GlassDropShareExtension/GlassDropShareExtension.entitlements build/GlassDropShareExtension.entitlements
 
-      - name: Render connection screen in iOS Simulator
-        if: startsWith(github.ref, 'refs/tags/v')
-        continue-on-error: true
-        timeout-minutes: 10
+      - name: Test update flow and render screens in iOS Simulator
+        timeout-minutes: 15
         shell: bash
         run: |
           set -euo pipefail
@@ -168,14 +188,29 @@ jobs:
           print(selected['udid'])
           PY
           )"
-          xcodebuild build -project ios/GlassDrop.xcodeproj -scheme GlassDrop -configuration Debug -sdk iphonesimulator -destination "id=$device" -derivedDataPath "$PWD/build/Simulator" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO | tee build/simulator.log
           if ! xcrun simctl list devices booted | grep -q "$device"; then xcrun simctl boot "$device"; fi
           xcrun simctl bootstatus "$device" -b
           xcrun simctl status_bar "$device" override --time '9:41' --dataNetwork wifi --wifiMode active --wifiBars 3 --batteryState charged --batteryLevel 100
-          xcrun simctl install "$device" build/Simulator/Build/Products/Debug-iphonesimulator/GlassDrop.app
-          xcrun simctl launch "$device" com.glassdrop.app -lastHost 192.168.3.9 -lastPort 39875
-          sleep 4
-          xcrun simctl io "$device" screenshot build/GlassDrop-iPhone-connection.png
+          xcodebuild test -project ios/GlassDrop.xcodeproj -scheme GlassDrop -configuration Debug -sdk iphonesimulator -destination "id=$device" -parallel-testing-enabled NO -only-testing:GlassDropUITests -derivedDataPath "$PWD/build/Simulator" -resultBundlePath "$PWD/build/UITests.xcresult" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO MARKETING_VERSION=0.1.0 | tee build/simulator.log
+          xcrun xcresulttool export attachments --path build/UITests.xcresult --output-path build/uitest-screenshots
+          python3 ios/Tests/export-previews.py build/uitest-screenshots build
+
+      - name: Annotate verification errors
+        if: failure()
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import pathlib, re
+          count = 0
+          for path in sorted(pathlib.Path('build').glob('*.log')):
+              errors = [line for line in path.read_text(errors='replace').splitlines() if re.search(r'\berror:|XCTAssert.*failed|Fatal error:|AssertionError', line)]
+              for line in errors:
+                  if count >= 60:
+                      break
+                  escaped = line.replace('%', '%25').replace('\r', '%0D').replace('\n', '%0A')
+                  print('::error::' + path.name + ': ' + escaped)
+                  count += 1
+          PY
 
       - name: Upload unsigned IPA
         uses: actions/upload-artifact@v4
@@ -184,7 +219,11 @@ jobs:
           path: |
             build/GlassDrop-unsigned.ipa
             build/SHA256SUMS.txt
-            build/GlassDrop-iPhone-connection.png
+            build/GlassDrop.entitlements
+            build/GlassDropShareExtension.entitlements
+            build/GlassDrop-iPhone-transfer.png
+            build/GlassDrop-iPhone-update.png
+            build/GlassDrop-iPhone-update-share.png
           if-no-files-found: error
           retention-days: 30
 
@@ -217,10 +256,10 @@ jobs:
         run: |
           set -euo pipefail
           if ! gh release view "$TAG" --repo "$REPOSITORY" >/dev/null 2>&1; then
-            gh release create "$TAG" --repo "$REPOSITORY" --title "GlassDrop $TAG" --notes 'iOS 26+ native Liquid Glass. Download GlassDrop-unsigned.ipa and sign it with your own certificate before installation. LAN transfers require GlassDrop for Windows on the same local network. The app checks this repository for future stable releases.'
+            gh release create "$TAG" --repo "$REPOSITORY" --title "GlassDrop $TAG" --notes 'iOS 26+ 官方 Liquid Glass。修复传输胶囊接合尖角、Files 文件与照片/视频导入；新增系统分享 → GlassDrop，文件先安全保存，打开主 App 并连接 Windows 后自动发送。启动或手动检查新版会弹出底部窗口，在应用内下载、显示进度、SHA-256 校验完成后弹出系统分享，可交给 LCsign 签名安装。IPA 未签名：主 App 与 PlugIns 中的 Share Extension 必须同 Team 签名，双方描述文件/签名须允许同一个 group.com.glassdrop.shared App Group。附带的 entitlement 模板不能代替 Apple 授权。真机签名、Files/Photos 与局域网连接仍需用户复测。'
           fi
-          gh release upload "$TAG" release/GlassDrop-unsigned.ipa release/SHA256SUMS.txt --repo "$REPOSITORY" --clobber
-          if [ -f release/GlassDrop-iPhone-connection.png ]; then
-            gh release upload "$TAG" release/GlassDrop-iPhone-connection.png --repo "$REPOSITORY" --clobber
-          fi
+          gh release upload "$TAG" release/GlassDrop-unsigned.ipa release/SHA256SUMS.txt release/GlassDrop.entitlements release/GlassDropShareExtension.entitlements --repo "$REPOSITORY" --clobber
+          for image in GlassDrop-iPhone-transfer.png GlassDrop-iPhone-update.png GlassDrop-iPhone-update-share.png; do
+            if [ -f "release/$image" ]; then gh release upload "$TAG" "release/$image" --repo "$REPOSITORY" --clobber; fi
+          done
           gh release edit "$TAG" --repo "$REPOSITORY" --latest
