@@ -1,30 +1,6 @@
 import Foundation
 import Observation
 
-struct GitHubRelease: Codable, Sendable {
-    struct Asset: Codable, Identifiable, Sendable {
-        let id: Int
-        let name: String
-        let browser_download_url: String
-        let size: UInt64
-        let digest: String?
-    }
-    let tag_name: String
-    let name: String?
-    let body: String?
-    let html_url: String
-    let prerelease: Bool
-    let draft: Bool
-    let published_at: String?
-    let assets: [Asset]
-    var ipaAssets: [Asset] {
-        assets.filter {
-            let name = $0.name.lowercased()
-            return name.hasPrefix("glassdrop-") && name.hasSuffix(".ipa")
-        }
-    }
-}
-
 struct UpdateShareItem: Identifiable {
     let id = UUID()
     let url: URL
@@ -163,24 +139,79 @@ final class UpdateStore {
         }
         UserDefaults.standard.set(Date(), forKey: key + ".attempt")
         do {
-            var components = URLComponents()
-            components.scheme = "https"; components.host = "api.github.com"
-            components.path = "/repos/\(owner)/\(repository)/releases/latest"
-            guard let url = components.url else { throw GlassError.badResponse }
-            var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
-            request.setValue("GlassDrop-iOS/\(currentVersion)", forHTTPHeaderField: "User-Agent")
-            request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
-            request.setValue("2022-11-28", forHTTPHeaderField: "X-GitHub-Api-Version")
-            if let etag = UserDefaults.standard.string(forKey: key + ".etag") { request.setValue(etag, forHTTPHeaderField: "If-None-Match") }
-            let (data, response) = try await URLSession.shared.data(for: request)
+            #if DEBUG
+            let arguments = ProcessInfo.processInfo.arguments
+            let fixtureOverride: URL? = {
+                guard let position = arguments.firstIndex(of: "-update.metadata-url"),
+                      arguments.indices.contains(position + 1),
+                      let requested = URL(string: arguments[position + 1]),
+                      requested == ReleaseMetadata.simulatorFixtureURL(owner: owner, repository: repository) else { return nil }
+                return requested
+            }()
+            #else
+            let fixtureOverride: URL? = nil
+            #endif
+            guard let indexURL = fixtureOverride ?? ReleaseMetadata.latestURL(owner: owner, repository: repository) else {
+                throw GlassError.badResponse
+            }
+            let usingFixture = fixtureOverride != nil
+            let indexETagSuffix = usingFixture ? ".fixture.etag" : ".index.etag"
+            var indexRequest = URLRequest(url: indexURL, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
+            indexRequest.setValue("GlassDrop-iOS/\(currentVersion)", forHTTPHeaderField: "User-Agent")
+            indexRequest.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+            if let etag = UserDefaults.standard.string(forKey: key + indexETagSuffix) {
+                indexRequest.setValue(etag, forHTTPHeaderField: "If-None-Match")
+            }
+            var (data, response) = try await URLSession.shared.data(for: indexRequest)
+            guard var http = response as? HTTPURLResponse,
+                  let responseURL = http.url,
+                  ReleaseMetadata.isAllowedResponse(responseURL, owner: owner, repository: repository,
+                                                    simulatorFixture: usingFixture) else { throw GlassError.badResponse }
+            var usingLegacyAPI = false
+            if http.statusCode == 404, !usingFixture {
+                // Existing releases published before the static index can still bootstrap through
+                // the old endpoint. Limit this fallback so manual button presses cannot consume a
+                // shared anonymous REST quota in a loop.
+                let fallbackKey = key + ".legacy.attempt"
+                if let retryAt = UserDefaults.standard.object(forKey: key + ".legacy.retry") as? Date,
+                   retryAt > Date() {
+                    message = ReleaseMetadata.retryWaitMessage(until: retryAt)
+                    presentUpdateIfNeeded(manual: manual)
+                    return
+                }
+                let lastFallback = UserDefaults.standard.object(forKey: fallbackKey) as? Date ?? .distantPast
+                if Date().timeIntervalSince(lastFallback) < 15 * 60 {
+                    message = latest == nil
+                        ? "此旧版 Release 尚无免配额索引，备用检查刚刚尝试过；请稍后再试。"
+                        : "暂时使用已缓存的 Release 信息；备用检查刚刚尝试过，请稍后再试。"
+                    presentUpdateIfNeeded(manual: manual)
+                    return
+                }
+                guard let apiURL = ReleaseMetadata.legacyAPIURL(owner: owner, repository: repository) else {
+                    throw GlassError.badResponse
+                }
+                UserDefaults.standard.set(Date(), forKey: fallbackKey)
+                var apiRequest = URLRequest(url: apiURL, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
+                apiRequest.setValue("GlassDrop-iOS/\(currentVersion)", forHTTPHeaderField: "User-Agent")
+                apiRequest.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+                apiRequest.setValue("2022-11-28", forHTTPHeaderField: "X-GitHub-Api-Version")
+                if let etag = UserDefaults.standard.string(forKey: key + ".legacy.etag") {
+                    apiRequest.setValue(etag, forHTTPHeaderField: "If-None-Match")
+                }
+                (data, response) = try await URLSession.shared.data(for: apiRequest)
+                guard let apiHTTP = response as? HTTPURLResponse,
+                      let apiResponseURL = apiHTTP.url,
+                      ReleaseMetadata.isAllowedResponse(apiResponseURL, owner: owner, repository: repository,
+                                                        legacyAPI: true) else { throw GlassError.badResponse }
+                http = apiHTTP
+                usingLegacyAPI = true
+            }
             try Task.checkCancellation()
-            guard let http = response as? HTTPURLResponse, http.url?.scheme == "https",
-                  http.url?.host?.lowercased() == "api.github.com" else { throw GlassError.badResponse }
             guard key == cacheKey else { return }
             if http.statusCode == 304 {
                 loadCache()
                 guard latest != nil else {
-                    UserDefaults.standard.removeObject(forKey: key + ".etag")
+                    UserDefaults.standard.removeObject(forKey: key + (usingLegacyAPI ? ".legacy.etag" : indexETagSuffix))
                     message = "更新缓存已失效，请再次检查。"
                     return
                 }
@@ -191,15 +222,22 @@ final class UpdateStore {
                 return
             }
             guard http.statusCode == 200 else {
+                let headers = Dictionary(http.allHeaderFields.map {
+                    (String(describing: $0.key), String(describing: $0.value))
+                }, uniquingKeysWith: { first, _ in first })
                 switch http.statusCode {
-                case 404: message = "找不到公开 Release。仓库可能尚未发布正式版，或是私有仓库。"
-                case 403, 429: message = "GitHub 请求限额已用完，请稍后再试。"
+                case 404: message = "找不到公开 Release 索引。请确认仓库已发布正式 IPA。"
+                case 403, 429:
+                    message = ReleaseMetadata.rateLimitMessage(statusCode: http.statusCode, headers: headers)
+                    if usingLegacyAPI, let retryAt = ReleaseMetadata.retryDate(statusCode: http.statusCode, headers: headers) {
+                        UserDefaults.standard.set(retryAt, forKey: key + ".legacy.retry")
+                    }
                 default: message = "更新检查失败（HTTP \(http.statusCode)）。"
                 }
                 presentUpdateIfNeeded(manual: manual)
                 return
             }
-            guard data.count <= 4 * 1024 * 1024 else { throw GlassError.badResponse }
+            guard data.count <= ReleaseMetadata.maximumBytes else { throw GlassError.badResponse }
             let release = try JSONDecoder().decode(GitHubRelease.self, from: data)
             guard !release.prerelease, !release.draft, releaseURL(release) != nil,
                   release.ipaAssets.contains(where: { assetURL($0) != nil }), StableVersion(release.tag_name) != nil else {
@@ -209,8 +247,9 @@ final class UpdateStore {
             lastChecked = Date()
             UserDefaults.standard.set(data, forKey: key + ".release")
             UserDefaults.standard.set(lastChecked, forKey: key + ".checked")
-            if let etag = http.value(forHTTPHeaderField: "ETag") { UserDefaults.standard.set(etag, forKey: key + ".etag") }
-            else { UserDefaults.standard.removeObject(forKey: key + ".etag") }
+            let etagName = usingLegacyAPI ? ".legacy.etag" : indexETagSuffix
+            if let etag = http.value(forHTTPHeaderField: "ETag") { UserDefaults.standard.set(etag, forKey: key + etagName) }
+            else { UserDefaults.standard.removeObject(forKey: key + etagName) }
             message = hasUpdate ? "发现新版本 \(release.tag_name)" : "已是最新正式版。"
             presentUpdateIfNeeded(manual: manual)
         } catch {

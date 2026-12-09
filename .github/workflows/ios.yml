@@ -19,7 +19,7 @@ concurrency:
 jobs:
   build:
     runs-on: macos-15
-    timeout-minutes: 40
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@v4
 
@@ -51,6 +51,14 @@ jobs:
           mkdir -p build
           xcrun swiftc -swift-version 6 ios/GlassDrop/Models.swift ios/Tests/ConnectionDiagnosticsTests.swift -o build/connection-diagnostics-tests 2>&1 | tee build/connection-diagnostics.log
           build/connection-diagnostics-tests | tee -a build/connection-diagnostics.log
+
+      - name: Test update metadata and rate limits
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          set -euo pipefail
+          xcrun swiftc -swift-version 6 -D DEBUG ios/GlassDrop/ReleaseMetadata.swift ios/Tests/UpdateMetadataTests.swift -o build/update-metadata-tests 2>&1 | tee build/update-metadata-tests.log
+          build/update-metadata-tests | tee -a build/update-metadata-tests.log
 
       - name: Test in-app update downloads
         timeout-minutes: 5
@@ -173,7 +181,7 @@ jobs:
           cp ios/GlassDropShareExtension/GlassDropShareExtension.entitlements build/GlassDropShareExtension.entitlements
 
       - name: Test update flow and render screens in iOS Simulator
-        timeout-minutes: 15
+        timeout-minutes: 25
         shell: bash
         run: |
           set -euo pipefail
@@ -260,11 +268,49 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           set -euo pipefail
+          python3 - <<'PY'
+          from datetime import datetime, timezone
+          from pathlib import Path
+          import hashlib, json, os, plistlib, zipfile
+          repository = os.environ['REPOSITORY']
+          tag = os.environ['TAG']
+          version = tag[1:]
+          ipa = Path('release/GlassDrop-unsigned.ipa')
+          with zipfile.ZipFile(ipa) as archive:
+              app = plistlib.loads(archive.read('Payload/GlassDrop.app/Info.plist'))
+              extension = plistlib.loads(archive.read('Payload/GlassDrop.app/PlugIns/GlassDropShareExtension.appex/Info.plist'))
+          for info, bundle_id in ((app, 'com.glassdrop.app'), (extension, 'com.glassdrop.app.share')):
+              if info.get('CFBundleIdentifier') != bundle_id or info.get('CFBundleShortVersionString') != version:
+                  raise SystemExit(f'{bundle_id} metadata does not match {tag}')
+          if app.get('CFBundleVersion') != extension.get('CFBundleVersion'):
+              raise SystemExit('The app and Share Extension build numbers differ.')
+          base = f'https://github.com/{repository}/releases/download/{tag}'
+          assets = []
+          for identifier, name in enumerate(('GlassDrop-unsigned.ipa', 'SHA256SUMS.txt'), start=1):
+              path = Path('release') / name
+              data = path.read_bytes()
+              assets.append({'id': identifier, 'name': name, 'browser_download_url': f'{base}/{name}',
+                             'size': len(data), 'digest': 'sha256:' + hashlib.sha256(data).hexdigest()})
+          checksum, checksum_name = Path('release/SHA256SUMS.txt').read_text(encoding='utf-8').strip().split()
+          if checksum_name != 'GlassDrop-unsigned.ipa' or checksum != assets[0]['digest'].removeprefix('sha256:'):
+              raise SystemExit('Release checksum manifest does not match the IPA.')
+          manifest = {
+              'tag_name': tag, 'name': f'GlassDrop {tag}',
+              'body': 'iOS 26+ Liquid Glass；启动检查或手动检查新版，可在应用内下载并验证 SHA-256 后通过系统分享交给 LCsign。分享扩展需要主 App 与扩展同时获权同一个 App Group。',
+              'html_url': f'https://github.com/{repository}/releases/tag/{tag}',
+              'prerelease': False, 'draft': False,
+              'published_at': datetime.now(timezone.utc).isoformat().replace('+00:00', 'Z'),
+              'assets': assets,
+          }
+          output = Path('release/GlassDrop-update.json')
+          output.write_text(json.dumps(manifest, ensure_ascii=False, separators=(',', ':')), encoding='utf-8')
+          print(f'PASS: built no-REST latest update index for GlassDrop {version}: {output.stat().st_size} bytes')
+          PY
           if ! gh release view "$TAG" --repo "$REPOSITORY" >/dev/null 2>&1; then
-            gh release create "$TAG" --repo "$REPOSITORY" --title "GlassDrop $TAG" --notes 'iOS 26+ 官方 Liquid Glass。修复传输胶囊接合尖角、Files 文件与照片/视频导入；新增系统分享 → GlassDrop，文件先安全保存，打开主 App 并连接 Windows 后自动发送。启动或手动检查新版会弹出底部窗口，在应用内下载、显示进度、SHA-256 校验完成后弹出系统分享，可交给 LCsign 签名安装。IPA 未签名：主 App 与 PlugIns 中的 Share Extension 必须同 Team 签名，双方描述文件/签名须允许同一个 group.com.glassdrop.shared App Group。附带的 entitlement 模板不能代替 Apple 授权。真机签名、Files/Photos 与局域网连接仍需用户复测。'
+            gh release create "$TAG" --repo "$REPOSITORY" --draft --verify-tag --title "GlassDrop $TAG" --notes 'iOS 26+ 官方 Liquid Glass。修复更新检查误报 GitHub 额度耗尽，改用 Release 静态清单避免常规 REST API 配额；修复胶囊尖角、Files 与照片/视频导入，加入系统分享接收扩展。启动或手动检查新版会弹出底部窗口，应用内下载、SHA-256 校验后可通过系统分享交给 LCsign。IPA 未签名：主 App 与内嵌 Share Extension 必须同 Team 签名，描述文件和签名须允许相同 group.com.glassdrop.shared App Group；附带权限模板不能代替 Apple 授权。真机签名、Files/Photos 和局域网连接仍需用户复测。'
           fi
-          gh release upload "$TAG" release/GlassDrop-unsigned.ipa release/SHA256SUMS.txt release/GlassDrop.entitlements release/GlassDropShareExtension.entitlements --repo "$REPOSITORY" --clobber
+          gh release upload "$TAG" release/GlassDrop-unsigned.ipa release/SHA256SUMS.txt release/GlassDrop-update.json release/GlassDrop.entitlements release/GlassDropShareExtension.entitlements --repo "$REPOSITORY" --clobber
           for image in GlassDrop-iPhone-transfer.png GlassDrop-iPhone-update.png GlassDrop-iPhone-update-share.png; do
             if [ -f "release/$image" ]; then gh release upload "$TAG" "release/$image" --repo "$REPOSITORY" --clobber; fi
           done
-          gh release edit "$TAG" --repo "$REPOSITORY" --latest
+          gh release edit "$TAG" --repo "$REPOSITORY" --draft=false --latest

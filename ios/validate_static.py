@@ -71,7 +71,7 @@ def swift_structure(text, name):
 
 def main():
     swift_files = sorted(APP.glob("*.swift"))
-    check(len(swift_files) == 10, "10 Swift source files present")
+    check(len(swift_files) == 11, "11 Swift source files present")
     sources = {p.name: p.read_text(encoding="utf-8-sig") for p in swift_files}
     for name, source in sources.items():
         check(not re.search(r"^(<<<<<<<|=======|>>>>>>>)", source, re.M), f"{name}: no conflict markers")
@@ -140,6 +140,12 @@ def main():
           "official SwiftUI Liquid Glass calls present")
     check("runAutomaticChecks()" in sources["UpdateStore.swift"] and "12 * 60 * 60" in sources["UpdateStore.swift"],
           "foreground update monitor and twelve-hour throttle present")
+    check("ReleaseMetadata.latestURL" in sources["UpdateStore.swift"] and
+          "ReleaseMetadata.legacyAPIURL" in sources["UpdateStore.swift"],
+          "updates prefer the stable Release asset and limit legacy API fallback")
+    check("按公网出口 IP 共享额度" in sources["ReleaseMetadata.swift"] and
+          'lowercased()' in sources["UpdateStore.swift"] and 'allHeaderFields' in sources["UpdateStore.swift"],
+          "rate-limit message is based on GitHub response headers")
     check(all(f"FileRepresentation(importedContentType: .{kind})" in sources["FileIO.swift"]
               for kind in ("movie", "image", "item")),
           "PhotosPicker explicitly accepts movies, images and generic file representations")

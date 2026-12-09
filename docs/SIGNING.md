@@ -19,6 +19,10 @@ GlassDrop 的 IPA 是**未签名的 iPhone/iPad ARM64 包**，需要你用 LCsig
 
 如果使用 Apple Developer 的正式配置，需要为两个 App ID 配置相同 App Group，并生成相应的有效描述文件。若现有签名方案没有该授权，普通 App 内选文件传输仍可使用，但系统分享扩展会明确提示共享空间不可用。
 
+## 更新检查配额
+
+更新检查优先从 GitHub 正式 Release 的 `GlassDrop-update.json` 静态附件读取，不消耗 GitHub REST API 配额。尚未安装该改动的旧版本，或尚未附带清单的旧 Release，仍可能走公开 REST API 备用查询；GitHub 对匿名访问按公网出口 IP 共享限额。遇到真正额度耗尽时，请按应用显示的恢复时间等待，或暂时换一个网络出口；普通 HTTP 403 不再直接误报为额度耗尽。此修复需要先用 LCsign 安装包含它的新 IPA。
+
 ## 安装后测试
 
 1. 安装签好的主 App 和内嵌扩展，允许 GlassDrop 的本地网络权限。

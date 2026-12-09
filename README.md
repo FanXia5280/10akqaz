@@ -38,9 +38,11 @@ Windows 在本地编译。GitHub Actions **只构建 iOS**。
 2. Actions → **Build iOS IPA** → Run workflow，或向 `main` 推送 iOS 代码。
 3. 工作流自动选择已安装的 Xcode 26、运行 XcodeGen、执行 `xcodebuild archive`，并打包 `GlassDrop-unsigned.ipa`。
 4. 在构建的 Artifacts 下载 `GlassDrop-iOS-unsigned`，解压后用你自己的签名工具签名并安装 IPA。不需要把 Apple 证书或私钥交给 CI。
-5. 发布 `v0.1.0`、`v0.1.1` 这样的正式版本标签，会自动创建 GitHub Release 并附上 IPA 和 SHA‑256 校验清单。
+5. 发布 `v0.1.0`、`v0.1.1` 这样的正式版本标签，会自动创建 GitHub Release 并附上 IPA、SHA‑256 校验清单、更新索引 JSON 和签名权限模板。
 
 工作流会把当前仓库 owner/repo 写入 iOS 构建设置；第一版就知道以后到哪里检查更新。也可以在应用设置中更改仓库。自动更新查询要求**公开仓库的正式 Release**；没有正式 Release 时会明确提示。每次启动检查新版，也支持手动检查；发现新版会弹出底部窗口，在应用内下载 IPA，显示字节和百分比进度，完成 SHA-256 校验后自动弹出系统分享窗，可选择 LCsign。取消分享后可再次分享同一个已下载文件，不会重新下载。应用不自动安装或绕过 iOS 签名要求。
+
+新版工作流会同时附加 `GlassDrop-update.json`，应用从 GitHub Releases 的稳定下载地址读取 IPA 版本和哈希，避免常规检查消耗 REST API 配额。旧安装包遇到真实匿名配额耗尽时，先按提示等待额度恢复，或临时切换公网网络出口；切换到此免配额路径需要先安装包含该改动的新 IPA。应用每次启动都会检查；保持前台运行时最多每 12 小时复查一次，设置中的手动检查仍可立即使用。
 
 ## 本地构建 Windows
 
