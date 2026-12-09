@@ -21,7 +21,7 @@ struct AppGroupInboxTests {
         do { try action() } catch { failed = true }
         try expect(failed, label)
     }
-    static func batch(in container: URL, count: Int = 2) throws -> Batch {
+    private static func batch(in container: URL, count: Int = 2) throws -> Batch {
         let id = UUID()
         let folder = container.appendingPathComponent("ShareInbox/" + id.uuidString, isDirectory: true)
         let items = folder.appendingPathComponent("items", isDirectory: true)
@@ -43,7 +43,7 @@ struct AppGroupInboxTests {
         try data.write(to: folder.appendingPathComponent("manifest.json"))
         return Batch(container: container, directory: folder, id: id, itemIDs: ids, urls: urls, contents: contents)
     }
-    static func mutateManifest(_ batch: Batch, _ change: (inout [String: Any]) -> Void) throws {
+    private static func mutateManifest(_ batch: Batch, _ change: (inout [String: Any]) -> Void) throws {
         let url = batch.directory.appendingPathComponent("manifest.json")
         var json = try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as! [String: Any]
         change(&json)
