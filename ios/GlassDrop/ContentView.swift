@@ -24,8 +24,10 @@ struct ContentView: View {
         }
         .tint(.blue)
         .task { await store.start() }
-        .task(id: scenePhase == .background) {
-            guard scenePhase != .background else { return }
+        .task(id: scenePhase) {
+            // Cold launch starts inactive. A fast cached/network response must not
+            // consume the one-per-launch presentation before the window is active.
+            guard scenePhase == .active else { return }
             await updates.runAutomaticChecks()
         }
         .onChange(of: scenePhase) { _, phase in

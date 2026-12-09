@@ -24,17 +24,21 @@ final class UpdateFlowTests: XCTestCase {
         // The Simulator build overrides its installed version to 0.1.0 to exercise a real newer public release.
         app.launchArguments = ["-update.automatic", "YES", "-update.owner", "FanXia5280", "-update.repository", "10akqaz"]
         app.launch()
-        let updateNavigation = app.navigationBars["检测到新版本"]
-        guard updateNavigation.waitForExistence(timeout: 45) else {
+        // This identifier exists only inside the update sheet, not in Settings.
+        // SwiftUI navigation titles can be exposed as different AX element types.
+        let download = app.buttons["update-download"]
+        guard download.waitForExistence(timeout: 45) else {
+            attach("GlassDrop-iPhone-startup-diagnostic")
+            let navigation = app.navigationBars.allElementsBoundByIndex.map { $0.label }.joined(separator: " | ")
+            let buttons = app.buttons.allElementsBoundByIndex.map { $0.identifier + ":" + $0.label }.joined(separator: " | ")
             let settings = app.tabBars.buttons["设置"]
             if settings.isHittable { settings.tap() }
-            attach("GlassDrop-iPhone-startup-diagnostic")
             let labels = app.staticTexts.allElementsBoundByIndex.map { $0.label }.joined(separator: " | ")
-            XCTFail("Startup must present the update sheet. UI status: " + String(labels.prefix(6000)))
+            XCTFail("Startup must present the update sheet's unique download action. Navigation: " + navigation + "; Buttons: " + String(buttons.prefix(3000)) + "; UI status: " + String(labels.prefix(6000)))
             return
         }
+        print("GLASSDROP_UI_PHASE: startup update sheet download action found")
         attach("GlassDrop-iPhone-update")
-        let download = app.buttons["update-download"]
         for _ in 0..<4 where !download.exists || !download.isHittable { app.swipeUp() }
         guard download.waitForExistence(timeout: 10), download.isHittable else {
             attach("GlassDrop-iPhone-download-diagnostic")
