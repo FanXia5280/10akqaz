@@ -8,6 +8,8 @@
 - 2026-12-09 Windows 新 EXE 完整编译、系统 DLL 依赖检查、实际 GUI 启动/四页切换/正常关闭以及当前源码的全部 HTTPS 回归通过；64 MiB 下载和 2.5 MiB Unicode 续传均核对字节及 SHA-256。已修复可选 SecureFlags getter 返回 S_OK 却不填写输出参数造成的误判，修复后的原生判定对现有 Private / LocalSubnet / TCP 39875 规则返回 ready，错误路径和端口仍拒绝。最终 EXE 已在独立目录重链，未覆盖用户正在运行的旧窗口。之后已直接运行最终便携包，实际首次自动配置、四页 GUI 切换和正常退出均通过，包自身 `--firewall-status` 返回 `rule=ready private=1 public=0 error=0` / 退出 0；仅放行精确程序路径、Private、本地子网 TCP 39875。此次运行在管理员测试环境中，普通用户的 UAC 接受/取消交互仍需用户复测。随后用最终程序验证 `127.0.0.1:39875` 和当前以太网 `192.168.3.9:39875` 的 `/v1/info`，两者均返回 HTTP 200，实际 TLS 叶证书 SHA-256 一致；这仍是 Windows 本机请求，不代替 iPhone 的局域网端到端测试。
 - [CI #17](https://github.com/FanXia5280/10akqaz/actions/runs/48245925523) 的 Swift 回归、Xcode 26 Release 归档和主 App/内嵌 Share Extension 元数据核对已通过，模拟器更新分享流程未通过。用户随后明确要求移除测试、直接构建打包并自行手测；当前 CI 已移除所有自动功能测试、模拟器启动和截图步骤，仅保留编译归档、IPA 打包、元数据及校验清单生成和发布。更新弹窗、应用内下载及系统分享仍需用户真机手测。
 
+- [0.1.2 正式版](https://github.com/FanXia5280/10akqaz/releases/tag/v0.1.2) 已发布。[标签 CI #18](https://github.com/FanXia5280/10akqaz/actions/runs/48251198857) 的 Xcode 26 归档、IPA 打包与 Release 发布均成功，同提交的主分支 CI #19 也已成功；源码提交为 `ee75be73281099d2b17535503896a1c688d428de`。本次按用户要求未执行自动功能测试和模拟器。已从公开 Release 下载最终 IPA，核对标签提交、构建号、ZIP CRC、主 App 与内嵌 Share Extension 的 ARM64 可执行文件和版本、SHA-256、签名权限模板与静态更新索引；实际版本为 `0.1.2`、build `18`，最低 iOS `26.0`，大小 `767737` 字节，SHA-256 为 `ed3684d9793803cd4f9479cd46ac55c1c24e04eae1bfc5b5ed549dff87bbfc01`。GitHub latest 及其静态更新清单均已指向 0.1.2。Windows 最终便携包的 ZIP 与内嵌 EXE 哈希也已与上述构建记录核对一致。签名安装、真实文件提供器、更新界面及 iPhone ↔ Windows 互传交由用户手测。
+
 以下为已验证的历史基线，不能替代新版本验证。
 
 ## 0.1.1 连接与输入界面修复
