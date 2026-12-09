@@ -5,7 +5,7 @@
 - iOS 传输按钮使用各自独立的官方玻璃容器和 capsule，支持窄屏/大字体自动竖排；文件提供器协调读取和显式 movie/image/item 文件表示已集成。
 - 已加入 Share Extension 及匹配 App Group。主 App 不再移动分享文件：读取稳定 ID 排队，Windows 确认成功或用户明确取消后，先持久化确认再清理源文件。未连接、读失败、回滚或进程重启不会因读取操作删掉原件。
 - 应用内更新包含启动/手动检测底部窗口、真实流式下载、字节/百分比、取消、SHA-256 校验和下载后自动系统分享；无网页下载跳转。需要用户通过 LCsign 等工具自行签名，主 App 与 `.appex` 的 Team/profile/App Group 必须匹配。
-- 2026-12-09 Windows 新 EXE 完整编译、系统 DLL 依赖检查、实际 GUI 启动/四页切换/正常关闭以及当前源码的全部 HTTPS 回归通过；64 MiB 下载和 2.5 MiB Unicode 续传均核对字节及 SHA-256。已修复可选 SecureFlags getter 返回 S_OK 却不填写输出参数造成的误判，修复后的原生判定对现有 Private / LocalSubnet / TCP 39875 规则返回 ready，错误路径和端口仍拒绝。最终 EXE 已在独立目录重链，未覆盖用户正在运行的旧窗口。
+- 2026-12-09 Windows 新 EXE 完整编译、系统 DLL 依赖检查、实际 GUI 启动/四页切换/正常关闭以及当前源码的全部 HTTPS 回归通过；64 MiB 下载和 2.5 MiB Unicode 续传均核对字节及 SHA-256。已修复可选 SecureFlags getter 返回 S_OK 却不填写输出参数造成的误判，修复后的原生判定对现有 Private / LocalSubnet / TCP 39875 规则返回 ready，错误路径和端口仍拒绝。最终 EXE 已在独立目录重链，未覆盖用户正在运行的旧窗口。之后已直接运行最终便携包，实际首次自动配置、四页 GUI 切换和正常退出均通过，包自身 `--firewall-status` 返回 `rule=ready private=1 public=0 error=0` / 退出 0；仅放行精确程序路径、Private、本地子网 TCP 39875。此次运行在管理员测试环境中，普通用户的 UAC 接受/取消交互仍需用户复测。
 - [CI #11](https://github.com/FanXia5280/10akqaz/actions/runs/48216712844) 已通过真实 Swift 6 更新下载、持久化分享读队列/文件导入、分享写入器回归、Xcode 26 Release 归档和主 App/内嵌 Share Extension 元数据校验；模拟器启动更新弹窗测试未通过，正在补充页面状态诊断。尚不宣称新 IPA 的更新界面已完成模拟器验收。
 
 以下为已验证的历史基线，不能替代新版本验证。

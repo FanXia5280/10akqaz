@@ -43,8 +43,19 @@ final class UpdateFlowTests: XCTestCase {
             return
         }
         download.tap()
-        let sharing = app.descendants(matching: .any)["update-system-share"].firstMatch
-        XCTAssertTrue(sharing.waitForExistence(timeout: 60), "Verified download must automatically present native system sharing")
+        // UIKit's root view identifier is not necessarily an accessibility element.
+        // Require real native share actions and the IPA preview, not a wrapper marker.
+        let nativeActions = app.descendants(matching: .any).matching(
+            NSPredicate(format: "label IN %@", argumentArray: [["Copy", "Save to Files", "拷贝", "复制", "存储到文件", "储存到文件"]]))
+        guard nativeActions.firstMatch.waitForExistence(timeout: 60) else {
+            attach("GlassDrop-iPhone-share-diagnostic")
+            let labels = app.staticTexts.allElementsBoundByIndex.map { $0.label }.joined(separator: " | ")
+            XCTFail("Verified download must automatically present native system sharing. UI status: " + String(labels.prefix(6000)))
+            return
+        }
+        let packagePreview = app.descendants(matching: .any).matching(
+            NSPredicate(format: "label CONTAINS %@", "GlassDrop-v")).firstMatch
+        XCTAssertTrue(packagePreview.waitForExistence(timeout: 10), "System sharing must contain the downloaded IPA preview")
         attach("GlassDrop-iPhone-update-share")
     }
 }
