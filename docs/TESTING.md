@@ -4,7 +4,7 @@
 
 - 根据用户已确认 0.1.5 可以发送、希望直接在分享窗口看到结果的反馈，集成共享 Keychain 凭据、跨进程上传锁和持久完成记录。扩展使用共同源码进行 1 MiB 分块与完整 SHA-256 校验，展示进度、Windows 接收确认、暂停/重试，并保留未完成的文件。
 - 升级后先打开主 App 成功连接一次，发布共享凭据；LCsign 的主 App 与扩展仍需同 Team、相同顺序的有效 App Group。签名后的共享 Keychain 读取、Files/Photos 真机分享、局域网传输和宿主生命周期行为待手测。
-- 本次继续按用户要求不运行自动功能测试、独立 Swift 回归或模拟器。只做源码/配置检查、GitHub Xcode 26 实际编译归档、IPA 元数据及哈希核验。云构建与最终包的核验结果将在完成后记录。
+- [0.1.6 正式版](https://github.com/FanXia5280/10akqaz/releases/tag/v0.1.6) 已发布；[标签 CI #26](https://github.com/FanXia5280/10akqaz/actions/runs/48500278626) 的 Xcode 26 归档、IPA 打包及发布均成功，源码提交为 `502ef5bc6ed980f29b7242b304ade240b098e765`。下载包实际版本 `0.1.6`、build `26`，大小 `960195` 字节，SHA-256 为 `e83d3688aaa4088b2c6c704baa116d6466f0c2cf9d026c8fa2253b828c9cff57`。已核对来源标签/CI、ZIP CRC、主 App 与内嵌扩展 ARM64/版本/更新仓库、局域网权限与 ATS、扩展可执行文件内共享 Keychain 服务及上传器、签名模板、固定版本更新索引；latest Release API 与 `latest/download/GlassDrop-update.json` 均已指向该版，后者字节与固定版本清单一致。本次按用户要求未执行自动功能测试、独立 Swift 回归或模拟器。个人重签后的共享 Keychain、分享窗口真机进度/暂停与 iPhone → Windows 端到端行为仍由用户手测。
 
 ## 0.1.5 Files 系统分享路径兼容
 
