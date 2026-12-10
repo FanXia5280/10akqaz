@@ -153,6 +153,11 @@ def main():
     check("static func readPending()" in inbox and "static func acknowledge(" in inbox and
           "moveItem" not in inbox and "renameat(completedFD" in inbox,
           "share queue reads are non-destructive and receipts precede source cleanup")
+    share_writer = (ROOT / "GlassDropShareExtension/ShareInboxWriter.swift").read_text(encoding="utf-8-sig")
+    app_groups = re.findall(r'"(group\.[A-Za-z0-9.]+)"', inbox)
+    extension_groups = re.findall(r'"(group\.[A-Za-z0-9.]+)"', share_writer)
+    check(app_groups == extension_groups and app_groups[0] == "group.com.glassdrop.shared" and len(app_groups) == 6,
+          "main app and share extension use the same ordered App Group fallbacks")
     check("await consumeShareInbox()" in store and "sharedQueueFiles" in store,
           "foreground connection recovery reads the stable shared queue")
     extension = ROOT / "GlassDropShareExtension"

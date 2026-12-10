@@ -25,7 +25,24 @@ final class ShareInboxWriter: @unchecked Sendable {
     static let maximumFiles = 10
     static let maximumFileBytes: Int64 = 4 * 1024 * 1024 * 1024
     static let maximumTotalBytes: Int64 = 8 * 1024 * 1024 * 1024
-    private static let group = "group.com.glassdrop.shared"
+    // Keep this ordered list in sync with AppGroupInbox in the containing app.
+    private static let groupIdentifiers = [
+        "group.com.glassdrop.shared",
+        "group.4771129cbbea1a3c.1",
+        "group.4771129cbbea1a3c.2",
+        "group.4771129cbbea1a3c.3",
+        "group.4771129cbbea1a3c.4",
+        "group.4771129cbbea1a3c.5",
+    ]
+
+    private static func sharedContainerURL() -> URL? {
+        for identifier in groupIdentifiers {
+            if let container = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: identifier) {
+                return container
+            }
+        }
+        return nil
+    }
 
     typealias FileRepresentationCompletion = @Sendable (URL?, Error?) -> Void
     typealias FileRepresentationLoader = @Sendable (@escaping FileRepresentationCompletion) -> Void
@@ -60,8 +77,8 @@ final class ShareInboxWriter: @unchecked Sendable {
 
     private init(containerURL: URL? = nil) throws {
         let id = UUID()
-        guard let container = containerURL ?? FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: Self.group) else {
-            throw ImportFailure(message: "无法访问共享空间。请确认 GlassDrop 与分享扩展均已签名，并启用相同的 App Group。")
+        guard let container = containerURL ?? Self.sharedContainerURL() else {
+            throw ImportFailure(message: "无法访问共享空间。请确认主 App 与分享扩展至少共同获授权一个 App Group。")
         }
         let groupFD = open(container.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
         guard groupFD >= 0 else { throw Self.diskError("无法打开共享空间") }

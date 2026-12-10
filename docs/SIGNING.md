@@ -13,11 +13,13 @@ GlassDrop 的 IPA 是**未签名的 iPhone/iPad ARM64 包**，需要你用 LCsig
 
 ## App Group 必须获授权
 
-双方的配置描述文件及最终签名权限都需要允许 **`group.com.glassdrop.shared`**。这是扩展把文件安全交给主 App 的共享容器。
+源码默认共享组为 **`group.com.glassdrop.shared`**。App Group 是签名授权，不是 App 内可任意创建的字符串：`containerURL` 只会返回最终签名与配置描述文件共同允许的组。
 
-公开构建附有[主 App 权限模板](../ios/GlassDrop/GlassDrop.entitlements)和[扩展权限模板](../ios/GlassDropShareExtension/GlassDropShareExtension.entitlements)。模板只说明源码要求，**不是证书或配置描述文件，也不能通过编辑 plist 绕过 Apple 授权**。签名工具的具体界面和你现有描述文件是否包含该权限，尚未在你的设备上验证。
+你提供的 LCsign IPA 保留了 App Groups 能力，主 App 和扩展的最终签名及配置描述文件包含相同的五个组，但没有源码默认组。新构建会让两者按相同顺序尝试默认组及这五个候选组，选择第一个可访问的容器。请保持两者授权的候选组列表一致，确保选中同一容器；仅有部分重合的列表不能保证一致。候选组依赖当前 LCsign 配置；若后续签名更换了组列表，需要将新 IPA 中双方共同授权的组同步到这两个队列实现并重新打包。
 
-如果使用 Apple Developer 的正式配置，需要为两个 App ID 配置相同 App Group，并生成相应的有效描述文件。若现有签名方案没有该授权，普通 App 内选文件传输仍可使用，但系统分享扩展会明确提示共享空间不可用。
+公开构建附有[主 App 权限模板](../ios/GlassDrop/GlassDrop.entitlements)和[扩展权限模板](../ios/GlassDropShareExtension/GlassDropShareExtension.entitlements)。模板只说明源码要求，**不是证书或配置描述文件，也不能通过编辑 plist 绕过 Apple 授权**。主 App 与扩展必须保留在 IPA 中、使用同一开发团队签名，并共享至少一个实际获授权的 App Group。
+
+若没有任何共同授权的 App Group，普通 App 内选文件传输仍可使用，但系统分享扩展无法把文件交给主 App。
 
 ## 更新检查配额
 

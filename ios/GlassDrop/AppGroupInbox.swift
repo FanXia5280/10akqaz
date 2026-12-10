@@ -6,7 +6,23 @@ import Darwin
 /// Only an explicit success/cancel acknowledgement can consume an item.
 enum AppGroupInbox {
     static let groupIdentifier = "group.com.glassdrop.shared"
+    private static let fallbackGroupIdentifiers = [
+        "group.4771129cbbea1a3c.1",
+        "group.4771129cbbea1a3c.2",
+        "group.4771129cbbea1a3c.3",
+        "group.4771129cbbea1a3c.4",
+        "group.4771129cbbea1a3c.5",
+    ]
     private static let maximumManifestBytes = 1024 * 1024
+
+    private static func sharedContainerURL() -> URL? {
+        for identifier in [groupIdentifier] + fallbackGroupIdentifiers {
+            if let container = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: identifier) {
+                return container
+            }
+        }
+        return nil
+    }
 
     struct PendingFile: Sendable {
         let id: UUID
@@ -42,8 +58,8 @@ enum AppGroupInbox {
     }
 
     static func readPending() -> ReadResult {
-        guard let container = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: groupIdentifier) else {
-            return ReadResult(files: [], errors: ["无法访问系统分享队列。请确认主 App 与分享扩展使用相同的 App Group 签名。"])
+        guard let container = sharedContainerURL() else {
+            return ReadResult(files: [], errors: ["无法访问系统分享队列。主 App 与分享扩展至少需要一个相同且有效的 App Group 授权。"])
         }
         return readPending(in: container)
     }
@@ -99,8 +115,8 @@ enum AppGroupInbox {
     }
 
     static func acknowledge(_ file: PendingFile) throws {
-        guard let container = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: groupIdentifier) else {
-            throw InboxError.invalid("系统分享空间不可用，原文件仍保留在分享队列中。")
+        guard let container = sharedContainerURL() else {
+            throw InboxError.invalid("系统分享空间不可用，原文件仍保留在队列中。请检查主 App 与扩展共同获授权的 App Group。")
         }
         try acknowledge(file, in: container)
     }
