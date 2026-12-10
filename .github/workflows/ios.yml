@@ -222,7 +222,7 @@ jobs:
               raise SystemExit('Release checksum manifest does not match the IPA.')
           manifest = {
               'tag_name': tag, 'name': f'GlassDrop {tag}',
-              'body': '修复 GitHub 更新检查限流提示，使用 Release 静态清单；加入应用内下载校验和系统分享。此构建按用户要求直接归档打包，功能由用户安装后手测。分享扩展需要主 App 与扩展获权同一个 App Group。',
+              'body': '修复照片与视频新任务未自动进入上传队列的问题；保留 Release 静态更新索引、应用内下载校验和系统分享。本构建按用户要求直接归档打包，功能由用户安装后手测。分享扩展要求主 App 与扩展使用签名实际授权的同一个 App Group。',
               'html_url': f'https://github.com/{repository}/releases/tag/{tag}',
               'prerelease': False, 'draft': False,
               'published_at': datetime.now(timezone.utc).isoformat().replace('+00:00', 'Z'),
@@ -233,7 +233,7 @@ jobs:
           print(f'Built latest update index for GlassDrop {version}: {output.stat().st_size} bytes')
           PY
           if ! gh release view "$TAG" --repo "$REPOSITORY" >/dev/null 2>&1; then
-            gh release create "$TAG" --repo "$REPOSITORY" --draft --verify-tag --title "GlassDrop $TAG" --notes 'iOS 26+ 官方 Liquid Glass。修复更新检查误报 GitHub 额度耗尽，改用 Release 静态清单；修复胶囊尖角、Files 与照片/视频导入，加入系统分享接收扩展。应用内下载 IPA、SHA-256 校验后通过系统分享交给 LCsign。按用户要求直接编译归档打包，不运行自动化功能测试或模拟器，功能由用户安装后手测。IPA 未签名：主 App 和内嵌 Share Extension 必须同 Team 签名，描述文件和签名须允许相同 group.com.glassdrop.shared App Group；附带权限模板不能代替 Apple 授权。'
+            gh release create "$TAG" --repo "$REPOSITORY" --draft --verify-tag --title "GlassDrop $TAG" --notes 'iOS 26+ 官方 Liquid Glass。修复照片与视频新任务未自动进入上传队列的问题；使用 Release 静态清单检查更新，支持应用内下载 IPA、SHA-256 校验和系统分享。按用户要求直接编译归档打包，不运行自动化功能测试或模拟器，功能由用户安装后手测。IPA 未签名：主 App 与内嵌 Share Extension 必须同 Team 签名，且两者最终签名和配置描述文件都需授权代码使用的相同 App Group。'
           fi
           gh release upload "$TAG" release/GlassDrop-unsigned.ipa release/SHA256SUMS.txt release/GlassDrop-update.json release/GlassDrop.entitlements release/GlassDropShareExtension.entitlements --repo "$REPOSITORY" --clobber
           gh release edit "$TAG" --repo "$REPOSITORY" --draft=false --latest

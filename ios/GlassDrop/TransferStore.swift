@@ -345,7 +345,7 @@ final class TransferStore {
             sharedQueueFiles[id] = sharedFile
         }
         transfers.insert(TransferItem(id: id, name: safeName(name ?? url.lastPathComponent), direction: .sending,
-            size: size, localURL: url, computerID: computer?.id), at: 0)
+            size: size, phase: .queued, localURL: url, computerID: computer?.id), at: 0)
         launchQueuedUploads()
     }
 
