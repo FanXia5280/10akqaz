@@ -8,8 +8,9 @@ struct ShareAttachment: @unchecked Sendable {
 }
 
 struct ShareImportReport: Sendable {
-    let count: Int
+    let files: [AppGroupInbox.PendingFile]
     let errors: [String]
+    var count: Int { files.count }
 }
 
 /// Queue contract (also consumed by the containing app):
@@ -67,6 +68,7 @@ final class ShareInboxWriter: @unchecked Sendable {
     }
 
     private let batchID: UUID
+    private let containerURL: URL
     private let inboxFD: Int32
     private let stagingFD: Int32
     private let itemsFD: Int32
@@ -80,7 +82,8 @@ final class ShareInboxWriter: @unchecked Sendable {
         guard let container = containerURL ?? Self.sharedContainerURL() else {
             throw ImportFailure(message: "无法访问共享空间。请确认主 App 与分享扩展至少共同获授权一个 App Group。")
         }
-        let groupFD = open(container.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
+        let canonical = container.resolvingSymlinksInPath().standardizedFileURL
+        let groupFD = open(canonical.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
         guard groupFD >= 0 else { throw Self.diskError("无法打开共享空间") }
         defer { close(groupFD) }
         let inbox = try Self.directory("ShareInbox", in: groupFD)
@@ -107,6 +110,7 @@ final class ShareInboxWriter: @unchecked Sendable {
             throw error
         }
         batchID = id
+        self.containerURL = canonical
         inboxFD = inbox
         stagingFD = stage
         itemsFD = items
@@ -131,7 +135,7 @@ final class ShareInboxWriter: @unchecked Sendable {
         var errors = [String]()
         if omitted > 0 { errors.append("超过 10 个文件的限制，另有 \(omitted) 个文件未加入。请分批分享。") }
         guard !attachments.isEmpty else {
-            return ShareImportReport(count: 0, errors: errors + ["没有收到可用的文件附件。请在「照片」或「文件」中选择文件后分享。"])
+            return ShareImportReport(files: [], errors: errors + ["没有收到可用的文件附件。请在「照片」或「文件」中选择文件后分享。"])
         }
         do {
             let writer = try ShareInboxWriter()
@@ -142,11 +146,12 @@ final class ShareInboxWriter: @unchecked Sendable {
                     errors.append("\(label)：\(error.localizedDescription)")
                 }
             }
-            guard !writer.entries.isEmpty else { return ShareImportReport(count: 0, errors: errors) }
+            guard !writer.entries.isEmpty else { return ShareImportReport(files: [], errors: errors) }
+            let files = try writer.pendingFiles()
             try writer.commit()
-            return ShareImportReport(count: writer.entries.count, errors: errors)
+            return ShareImportReport(files: files, errors: errors)
         } catch {
-            return ShareImportReport(count: 0, errors: errors + ["无法保存分享队列：\(error.localizedDescription)。请重新分享这些文件。"])
+            return ShareImportReport(files: [], errors: errors + ["无法保存分享队列：\(error.localizedDescription)。请重新分享这些文件。"])
         }
     }
 
@@ -213,8 +218,9 @@ final class ShareInboxWriter: @unchecked Sendable {
                                                     load: FileRepresentationLoader) async throws -> ShareImportReport {
         let writer = try ShareInboxWriter(containerURL: containerURL)
         try await writer.loadFileRepresentation(suggestedName: suggestedName, load: load)
+        let files = try writer.pendingFiles()
         try writer.commit()
-        return ShareImportReport(count: writer.entries.count, errors: [])
+        return ShareImportReport(files: files, errors: [])
     }
 
     private func copyCoordinated(_ source: URL, suggestedName: String?) throws {
@@ -304,6 +310,23 @@ final class ShareInboxWriter: @unchecked Sendable {
     private func checkSize(_ size: Int64) throws {
         guard size <= Self.maximumFileBytes else { throw ImportFailure(message: "单个文件超过 4 GiB。") }
         guard size <= Self.maximumTotalBytes - totalBytes else { throw ImportFailure(message: "本次分享合计超过 8 GiB，请分批发送。") }
+    }
+
+    /// Capture identity before publication so another process can acknowledge the batch
+    /// while this window still retains the file ID needed to read its durable receipt.
+    private func pendingFiles() throws -> [AppGroupInbox.PendingFile] {
+        try entries.map { entry in
+            var info = stat()
+            guard fstatat(itemsFD, entry.id.uuidString, &info, AT_SYMLINK_NOFOLLOW) == 0,
+                  (info.st_mode & S_IFMT) == S_IFREG, info.st_size == entry.size else {
+                throw Self.diskError("分享副本在发布前发生变化")
+            }
+            let url = containerURL.appendingPathComponent("ShareInbox", isDirectory: true)
+                .appendingPathComponent(batchID.uuidString, isDirectory: true)
+                .appendingPathComponent(entry.relativePath)
+            return AppGroupInbox.PendingFile(id: entry.id, batchID: batchID, name: entry.name,
+                url: url, size: UInt64(entry.size), device: Int32(info.st_dev), inode: UInt64(info.st_ino))
+        }
     }
 
     private func commit() throws {

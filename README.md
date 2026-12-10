@@ -24,11 +24,11 @@
 
 ## 从系统分享直接发送
 
-在「照片」或「文件」App 中选择文件，点系统分享 → **GlassDrop**。首次可在分享列表的「更多」中启用 GlassDrop。扩展先保存文件，显示加入数量和失败原因；点「完成」返回来源 App，再打开 GlassDrop。已连接 Windows 时会自动入队发送，未配对或暂时断线时文件保留，连接恢复后继续处理，无需再次选择文件。系统的 Share Extension 不允许用受支持 API 强制跳转主 App。
+升级到 0.1.6 后，先打开 GlassDrop 主 App，成功连接 Windows 一次，让配对凭据同步到 App Group 的共享 Keychain。之后在「照片」或「文件」中选择文件，点系统分享 → **GlassDrop**，即可在此窗口直接发送，查看每个文件的进度、Windows 校验和接收确认，无需切回主 App。首次可在分享列表的「更多」中启用 GlassDrop。传输期间保持窗口打开；可以暂停、重试，或点「稍后继续」保留队列。未初始化、未获共享权限或断线时会显示具体原因。
 
-每批最多 10 项，单项最大 4 GiB，总计最大 8 GiB。文件保留在 App Group 中，读取不移动/删除；Windows 确认完成或用户明确取消后才写入确认记录并清理。相同分享 ID 在同一次运行中不会重复入队。无法访问文件、目录、附件自定义符号链接和超限文件会明确报错。
+每批最多 10 项，单项最大 4 GiB，总计最大 8 GiB。文件保留在 App Group 中，读取不移动/删除；Windows 确认完成或用户明确取消后才写入确认记录并清理。主 App 与分享窗口使用同一把跨进程上传锁和持久确认记录；重试同一分享 ID 时先检查已收到记录。无法访问文件、目录、附件自定义符号链接和超限文件会明确报错。
 
-**签名必须覆盖主 App 和 `PlugIns/GlassDropShareExtension.appex`。** 两者需同一 Team，配置描述文件均需允许相同的 `group.com.glassdrop.shared` App Group，签名工具不能丢掉扩展或该权限。公开 Release 同时附带两份 entitlement 模板；模板不是证书/描述文件，也不能绕过 Apple 授权。若 LCsign 重签时未保留或未获授权，扩展会提示共享空间不可用。主 App 的普通文件传输不依赖该共享权限。
+**签名必须覆盖主 App 和 `PlugIns/GlassDropShareExtension.appex`。** 两者需同一 Team，并按相同顺序选择共同获授权的 App Group（源码默认 `group.com.glassdrop.shared`，也支持当前 LCsign 配置中的候选组）；签名工具不能丢掉扩展或该权限。队列保存在 App Group 文件容器，配对令牌仅保存在该组的 Keychain 中。公开 Release 同时附带两份 entitlement 模板；模板不是证书/描述文件，也不能绕过 Apple 授权。若 LCsign 重签时未保留或未获授权，扩展会提示共享空间不可用。主 App 的普通文件传输不依赖该共享权限。
 
 ## iOS 通过 GitHub 构建 IPA
 

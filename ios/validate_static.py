@@ -71,7 +71,7 @@ def swift_structure(text, name):
 
 def main():
     swift_files = sorted(APP.glob("*.swift"))
-    check(len(swift_files) == 11, "11 Swift source files present")
+    check(len(swift_files) == 12, "12 Swift source files present")
     sources = {p.name: p.read_text(encoding="utf-8-sig") for p in swift_files}
     for name, source in sources.items():
         check(not re.search(r"^(<<<<<<<|=======|>>>>>>>)", source, re.M), f"{name}: no conflict markers")
@@ -171,6 +171,17 @@ def main():
           "main app and share extension use the same ordered App Group fallbacks")
     check("await consumeShareInbox()" in store and "sharedQueueFiles" in store,
           "foreground connection recovery reads the stable shared queue")
+    shared = sources["SharedUpload.swift"]
+    secure = sources["SecureStore.swift"]
+    check("SharedUpload.send" in store and "SharedUpload.cancel" in store and
+          "SecureStore.saveForSharing" in store, "main app uses shared upload locking and publishes Keychain credentials")
+    check("loadForSharing" in secure and "saveForSharing" in secure and
+          "kSecAttrAccessGroup" in secure and "kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly" in secure,
+          "shared credentials use an explicit Keychain group and device-only protection")
+    check("flock" in shared and "LOCK_NB" in shared and "completeUpload" in shared and
+          "AppGroupInbox.acknowledge" in shared, "shared uploader contains cross-process lock, server completion and receipt cleanup")
+    for name in ("AppGroupInbox", "FileIO", "LANClient", "Models", "SecureStore", "SharedUpload"):
+        check(f"- path: GlassDrop/{name}.swift" in project, name + ": compiled into Share Extension")
     extension = ROOT / "GlassDropShareExtension"
     for path in sorted(extension.glob("*.swift")):
         source = path.read_text(encoding="utf-8-sig")
@@ -184,6 +195,14 @@ def main():
     check(share_info["NSExtension"]["NSExtensionPointIdentifier"] == "com.apple.share-services" and
           "public.item" in share_info["NSExtension"]["NSExtensionAttributes"]["NSExtensionActivationRule"],
           "native Share Extension activation rule present")
+    check(share_info.get("NSLocalNetworkUsageDescription") and
+          share_info["NSAppTransportSecurity"].get("NSAllowsLocalNetworking") and
+          not share_info["NSAppTransportSecurity"].get("NSAllowsArbitraryLoads"),
+          "Share Extension declares local network purpose and scoped ATS")
+    share_ui = (extension / "ShareViewController.swift").read_text(encoding="utf-8-sig")
+    check("SharedUpload.send" in share_ui and "SecureStore.loadForSharing" in share_ui and
+          "UIProgressView" in share_ui and "Windows 已收到" in share_ui,
+          "share window sends directly and displays progress and Windows confirmation")
     check("- target: GlassDropShareExtension" in project and "embed: true" in project,
           "the main app embeds the system Share Extension")
     print("RESULT: static checks passed. Swift syntax/typechecking, XcodeGen generation, actool, code signing, simulator and device behavior remain unverified.")

@@ -53,6 +53,9 @@ final class TransferStore {
     @ObservationIgnored private var stoppingTransfers = false
     @ObservationIgnored private var sharedQueueFiles: [UUID: AppGroupInbox.PendingFile] = [:]
     @ObservationIgnored private var lastShareError: String?
+    @ObservationIgnored private var consumingShareInbox = false
+    @ObservationIgnored private var publishedSharingIdentity: String?
+    @ObservationIgnored private var sharingCredentialError: String?
 
     let receivedDirectory: URL
     let stagingDirectory: URL
@@ -87,19 +90,36 @@ final class TransferStore {
     }
 
     private func consumeShareInbox() async {
-        guard sceneActive, connected, computer != nil, !isImporting else { return }
+        guard sceneActive, connected, let computer, !isImporting, !consumingShareInbox else { return }
+        consumingShareInbox = true
+        defer { consumingShareInbox = false }
+        let generation = connectionID
         var errors: [String] = []
         // If a local receipt write failed after remote success/cancellation, retry only
         // that cleanup, not the upload. Keep the original source until it succeeds.
         for (id, file) in Array(sharedQueueFiles) where item(id)?.phase == .completed || item(id)?.phase == .cancelled {
             do {
-                try AppGroupInbox.acknowledge(file)
+                guard item(id)?.computerID == computer.id else { continue }
+                let result: SharedUpload.Result
+                if item(id)?.phase == .completed {
+                    result = try await SharedUpload.send(file, computer: computer) { _ in }
+                } else {
+                    result = try await SharedUpload.cancel(file, computer: computer)
+                }
+                if result.sourceRetained { errors.append(result.message); continue }
                 sharedQueueFiles[id] = nil
                 update(id) { $0.localURL = nil }
             } catch { errors.append("分享副本仍保留：\(error.localizedDescription)") }
         }
         let result = AppGroupInbox.readPending()
         errors.append(contentsOf: result.errors)
+        // A previous queue receipt can outlive a failed unlink, including older versions.
+        // Such files are cleanup-only and must never enter the upload queue again.
+        for file in result.acknowledgedFiles {
+            do { try await SharedUpload.cleanupAcknowledged(file) }
+            catch { errors.append("分享副本仍保留：\(error.localizedDescription)") }
+        }
+        guard generation == connectionID, sceneActive, connected, self.computer?.id == computer.id else { return }
         var added = false
         for file in result.files where !transfers.contains(where: { $0.id == file.id }) {
             do {
@@ -184,6 +204,7 @@ final class TransferStore {
             connected = true; self.candidate = nil; pairingCode = ""; certificateConfirmed = false
             defaults.set(computer.host, forKey: "lastHost"); defaults.set(String(computer.port), forKey: "lastPort")
             connectionMessage = "已安全连接到 \(computer.name)"
+            publishSharingCredentials(computer)
             selectedTab = 0
             await refreshRemoteFiles(silent: true)
             await consumeShareInbox()
@@ -209,6 +230,7 @@ final class TransferStore {
             remoteFiles = try await client.files()
             self.client = client; connected = true
             connectionMessage = "已安全连接到 \(computer.name)"
+            publishSharingCredentials(computer)
             await consumeShareInbox()
         } catch {
             connected = false
@@ -242,6 +264,7 @@ final class TransferStore {
         do { try SecureStore.clear() }
         catch { errorMessage = friendlyError(error); return }
         computer = nil; client = nil; connected = false; remoteFiles = []
+        publishedSharingIdentity = nil
         candidate = nil; certificateConfirmed = false
         connectionMessage = "已删除本机信任记录。可以重新核对证书并配对。"
     }
@@ -258,6 +281,7 @@ final class TransferStore {
             remoteFiles = files
             connected = true
             connectionMessage = "已安全连接到 \(computer?.name ?? "Windows")"
+            if let computer { publishSharingCredentials(computer) }
             launchQueuedUploads()
             retryPendingAcknowledgements()
             await consumeShareInbox()
@@ -266,6 +290,24 @@ final class TransferStore {
             connected = false
             connectionMessage = friendlyError(error)
             if !silent { errorMessage = friendlyError(error) }
+        }
+    }
+
+    /// A successful foreground connection publishes credentials only to the App Group's
+    /// Keychain access group. Never serialize the bearer token into shared queue files.
+    private func publishSharingCredentials(_ computer: PairedComputer) {
+        let identity = [computer.id, computer.name, computer.host, String(computer.port),
+                        computer.certificateSHA256, computer.token].joined(separator: "|")
+        guard publishedSharingIdentity != identity else { return }
+        do {
+            try SecureStore.saveForSharing(computer)
+            publishedSharingIdentity = identity
+            sharingCredentialError = nil
+        } catch {
+            // Ordinary main-app transfers remain usable; direct sharing shows the cause.
+            let message = "已连接 Windows，但分享窗口的安全凭据未同步：\n\(error.localizedDescription)"
+            if sharingCredentialError != message { errorMessage = message }
+            sharingCredentialError = message
         }
     }
 
@@ -388,11 +430,35 @@ final class TransferStore {
             update(id) { $0.phase = .queued; $0.message = "等待其他文件传完…" }
             return
         }
+        let sharedFile = sharedQueueFiles[id]
+        let uploadComputer = computer
         update(id) { $0.phase = .preparing; $0.message = "计算 SHA-256…" }
         jobs[id] = Task { [weak self] in
             guard let self else { return }
             defer { self.jobs[id] = nil; self.lastProgress[id] = nil; self.launchQueuedUploads() }
             do {
+                if let sharedFile, let uploadComputer {
+                    let result = try await SharedUpload.send(sharedFile, computer: uploadComputer) { [weak self] state in
+                        Task { @MainActor [weak self] in
+                            guard let self, self.jobs[id] != nil, self.sceneActive,
+                                  self.item(id)?.phase != .cancelled,
+                                  self.item(id)?.phase != .completed else { return }
+                            self.update(id) {
+                                $0.phase = state.phase; $0.remoteID = state.remoteID
+                                $0.transferred = state.bytes; $0.message = state.message
+                            }
+                        }
+                    }
+                    self.update(id) {
+                        $0.phase = result.completed ? .completed : .cancelled
+                        $0.remoteID = result.remoteID; $0.message = result.message
+                        if result.completed { $0.transferred = $0.size }
+                        if !result.sourceRetained { $0.localURL = nil }
+                    }
+                    if !result.sourceRetained { self.sharedQueueFiles[id] = nil }
+                    // Retained sources retry only the locked receipt cleanup.
+                    return
+                }
                 let hash: String
                 if item.sha256.isEmpty { hash = try await FileIO.sha256(url) }
                 else { hash = item.sha256 }
@@ -605,11 +671,36 @@ final class TransferStore {
         guard let item = item(id), item.canCancel || item.canRetry else { return }
         let writer = jobs[id]
         let uploadClient = item.computerID == computer?.id ? client : nil
+        let sharedFile = sharedQueueFiles[id]
+        let uploadComputer = item.computerID == computer?.id ? computer : nil
         writer?.cancel()
         update(id) { $0.phase = .cancelled; $0.message = "正在停止并清理临时文件…" }
         // DELETE and local removal happen only after the last writer/hasher has stopped.
         Task {
             await writer?.value
+            if let sharedFile {
+                guard let uploadComputer else {
+                    self.update(id) {
+                        $0.phase = .failed; $0.message = "请连接原 Windows 后再次取消；分享副本和远端状态仍保留。"
+                    }
+                    return
+                }
+                do {
+                    let result = try await SharedUpload.cancel(sharedFile, computer: uploadComputer)
+                    self.update(id) {
+                        $0.phase = result.completed ? .completed : .cancelled
+                        $0.remoteID = result.remoteID; $0.message = result.message
+                        if result.completed { $0.transferred = $0.size }
+                        if !result.sourceRetained { $0.localURL = nil }
+                    }
+                    if !result.sourceRetained { self.sharedQueueFiles[id] = nil }
+                } catch {
+                    self.update(id) {
+                        $0.phase = .failed; $0.message = "尚未确认取消，文件仍保留：\n\(friendlyError(error))"
+                    }
+                }
+                return
+            }
             var message = "已取消"
             if item.direction == .sending {
                 if let remoteID = self.item(id)?.remoteID, let uploadClient {

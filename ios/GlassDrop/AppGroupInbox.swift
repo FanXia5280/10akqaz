@@ -15,14 +15,20 @@ enum AppGroupInbox {
     ]
     private static let maximumManifestBytes = 1024 * 1024
 
-    private static func sharedContainerURL() -> URL? {
-        for identifier in [groupIdentifier] + fallbackGroupIdentifiers {
-            if let container = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: identifier) {
-                return container
-            }
+    static var groupIdentifiers: [String] { [groupIdentifier] + fallbackGroupIdentifiers }
+
+    static var activeGroupIdentifier: String? {
+        groupIdentifiers.first {
+            FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: $0) != nil
         }
-        return nil
     }
+
+    static var containerURL: URL? {
+        guard let identifier = activeGroupIdentifier else { return nil }
+        return FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: identifier)
+    }
+
+    private static func sharedContainerURL() -> URL? { containerURL }
 
     struct PendingFile: Sendable {
         let id: UUID
@@ -30,13 +36,14 @@ enum AppGroupInbox {
         let name: String
         let url: URL
         let size: UInt64
-        fileprivate let device: Int32
-        fileprivate let inode: UInt64
+        let device: Int32
+        let inode: UInt64
     }
 
     struct ReadResult: Sendable {
         let files: [PendingFile]
         let errors: [String]
+        var acknowledgedFiles: [PendingFile] = []
     }
 
     private struct Manifest: Decodable {
@@ -67,6 +74,7 @@ enum AppGroupInbox {
     /// An explicit container is used by the isolated filesystem regressions, not the UI.
     static func readPending(in container: URL) -> ReadResult {
         var pending: [PendingFile] = []
+        var acknowledgedFiles: [PendingFile] = []
         var errors: [String] = []
         do {
             let (root, inboxFD) = try openInbox(in: container)
@@ -86,7 +94,14 @@ enum AppGroupInbox {
                     defer { if completedFD >= 0 { close(completedFD) } }
                     for entry in manifest.files {
                         do {
-                            if completedFD >= 0, try hasReceipt(entry, batchID: batchID, in: completedFD) { continue }
+                            let acknowledged = completedFD >= 0 ? try hasReceipt(entry, batchID: batchID, in: completedFD) : false
+                            if acknowledged {
+                                var info = stat()
+                                if fstatat(itemsFD, entry.id.uuidString, &info, AT_SYMLINK_NOFOLLOW) != 0 {
+                                    if errno == ENOENT { continue }
+                                    throw diskError("已确认的分享副本暂时无法检查")
+                                }
+                            }
                             let fileFD = try openRegular(entry.id.uuidString, in: itemsFD)
                             defer { close(fileFD) }
                             var info = stat()
@@ -96,8 +111,10 @@ enum AppGroupInbox {
                             guard ids.insert(entry.id).inserted else { throw InboxError.invalid("分享文件 ID 重复") }
                             let url = root.appendingPathComponent(name, isDirectory: true)
                                 .appendingPathComponent(entry.relativePath)
-                            pending.append(PendingFile(id: entry.id, batchID: batchID, name: entry.name, url: url,
-                                size: UInt64(entry.size), device: Int32(info.st_dev), inode: UInt64(info.st_ino)))
+                            let file = PendingFile(id: entry.id, batchID: batchID, name: entry.name, url: url,
+                                size: UInt64(entry.size), device: Int32(info.st_dev), inode: UInt64(info.st_ino))
+                            if acknowledged { acknowledgedFiles.append(file) }
+                            else { pending.append(file) }
                         } catch {
                             errors.append("\(entry.name)：\(error.localizedDescription)")
                         }
@@ -111,7 +128,7 @@ enum AppGroupInbox {
         } catch {
             errors.append(error.localizedDescription)
         }
-        return ReadResult(files: pending, errors: errors)
+        return ReadResult(files: pending, errors: errors, acknowledgedFiles: acknowledgedFiles)
     }
 
     static func acknowledge(_ file: PendingFile) throws {

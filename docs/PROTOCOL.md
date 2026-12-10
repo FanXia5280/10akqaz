@@ -29,6 +29,14 @@ Windows 是唯一 HTTPS 服务端，默认 TCP 39875。iPhone 使用原生 URLSe
 
 文件上传临时存储在接收目录内的隐藏 .glassdrop-staging 子目录，仅最终验证成功后出现在最终目录。默认 `Downloads/GlassDrop`。最多 4 个同时上传，保留同会话断点，不宣称跨进程重启断点。
 
+## 分享扩展直传（0.1.6）
+
+- 主 App 成功连接后，把配对记录发布到当前 App Group 的 Keychain；扩展复用同一 Endpoint / LANClient / HTTPS pin。共享文件中不保存 token，首次升级需先打开主 App 连接一次。
+- 主 App 与扩展消费同一稳定分享文件 ID，使用 App Group 内固定锁文件的非阻塞 `flock`，等待可取消，进程结束由系统释放；锁文件不能在使用后删除。读取源文件时重新核对批次、ID、大小、路径和 inode。
+- 每个分享文件在独立状态记录中原子保存上传 ID、目标设备/证书、源哈希和完成结果。Windows 返回完成或经过严格核对的 completed 状态后，先持久化结果，再写队列确认并清理本地副本。重试先查本地完成记录，避免已完成文件重复发送。主 App 的取消也使用同一锁。
+- 分享窗口只在持有真实 Windows 确认时显示「已收到」，显示分文件准备/进度/校验、暂停和重试。普通前台 URLSession 不保证关闭扩展、锁屏或宿主挂起后继续传输；未完成源文件与已知断点保持供下一次继续。
+- Windows 的上传 registry 仍只在当前服务进程中保存。POST 创建的回复丢失时，客户端可能不知道远端 ID；已发送完成请求后若 Windows 重启并返回 404，无法确定最终文件是否已落盘。此类结果不明时保留源文件并提示用户核对电脑，不自动重新创建任务。
+
 ## 发现
 
 Windows 用 Winsock UDP 39876，收到 `GLASSDROP_DISCOVER_V1` 后向来源 IP:port 回应单一 UTF-8 JSON `{service:"glassdrop",protocol:1,name,port:39875,deviceId}`。iPhone 前台扫描可用 UDP 广播（需要 multicast entitlement）；首版必须始终提供手动 IP 输入兜底，Windows 显示所有可用私网 IPv4。Bonjour `_glassdrop._tcp` 若 Windows DNS-SD 注册可用再启用；不得把不能在个人自签配置运行的发现能力作为传输前置条件。

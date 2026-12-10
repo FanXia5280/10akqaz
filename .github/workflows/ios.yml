@@ -63,11 +63,11 @@ jobs:
           set -euo pipefail
           owner="${REPOSITORY%%/*}"
           repository="${REPOSITORY#*/}"
-          version="0.1.2"
+          version="0.1.6"
           if [ "$REF_TYPE" = tag ]; then
             version="${REF_NAME#v}"
             if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-              echo 'Use a stable version tag, for example v0.1.2.' >&2
+              echo 'Use a stable version tag, for example v0.1.6.' >&2
               exit 1
             fi
           fi
@@ -106,7 +106,7 @@ jobs:
           with path.open('rb') as stream:
               info = plistlib.load(stream)
           owner, repository = os.environ['REPOSITORY'].split('/', 1)
-          version = os.environ['REF_NAME'][1:] if os.environ['REF_TYPE'] == 'tag' else '0.1.2'
+          version = os.environ['REF_NAME'][1:] if os.environ['REF_TYPE'] == 'tag' else '0.1.6'
           expected = {
               'CFBundleIdentifier': 'com.glassdrop.app',
               'CFBundleExecutable': 'GlassDrop',
@@ -130,6 +130,10 @@ jobs:
               raise SystemExit('The embedded extension is not registered for system sharing.')
           if not (extension / share['CFBundleExecutable']).is_file():
               raise SystemExit('The archive has no Share Extension executable.')
+          if not share.get('NSLocalNetworkUsageDescription') or share.get('NSAppTransportSecurity', {}).get('NSAllowsLocalNetworking') is not True:
+              raise SystemExit('The Share Extension is missing local-network purpose or scoped ATS settings.')
+          if share['NSAppTransportSecurity'].get('NSAllowsArbitraryLoads'):
+              raise SystemExit('The Share Extension must not disable ATS globally.')
           print('PASS: archived app, embedded Share Extension, versions, executables and update repository match this build.')
           PY
           mkdir -p build/package/Payload
@@ -222,7 +226,7 @@ jobs:
               raise SystemExit('Release checksum manifest does not match the IPA.')
           manifest = {
               'tag_name': tag, 'name': f'GlassDrop {tag}',
-              'body': '修复从「文件」等应用系统分享时，iOS 对已授权文件提供器路径返回权限错误、导致文件无法加入的问题；只在协调读取授权范围内回退，保留最终文件校验。',
+              'body': '系统分享窗口现在直接发送到已配对的 Windows，显示分文件进度、Windows 校验与接收确认，支持暂停和重试。升级后先打开主 App 成功连接电脑一次，以同步共享 Keychain 凭据；传输期间保持分享窗口打开。',
               'html_url': f'https://github.com/{repository}/releases/tag/{tag}',
               'prerelease': False, 'draft': False,
               'published_at': datetime.now(timezone.utc).isoformat().replace('+00:00', 'Z'),
@@ -233,7 +237,7 @@ jobs:
           print(f'Built latest update index for GlassDrop {version}: {output.stat().st_size} bytes')
           PY
           if ! gh release view "$TAG" --repo "$REPOSITORY" >/dev/null 2>&1; then
-            gh release create "$TAG" --repo "$REPOSITORY" --draft --verify-tag --title "GlassDrop $TAG" --notes 'iOS 26+ 官方 Liquid Glass。修复从「文件」等应用系统分享时，iOS 对已授权文件提供器路径返回权限错误、导致文件无法加入的问题；只在协调读取授权范围内回退，保留最终文件校验。本次按用户要求直接归档打包，不运行功能测试或模拟器；IPA 未签名，请自行使用 LCsign 签名安装并复测 Files 分享。'
+            gh release create "$TAG" --repo "$REPOSITORY" --draft --verify-tag --title "GlassDrop $TAG" --notes 'iOS 26+ 官方 Liquid Glass。系统分享窗口现在直接发送到已配对的 Windows，显示分文件进度、Windows 校验与接收确认，支持暂停和重试。升级后先打开主 App 成功连接电脑一次，以同步共享 Keychain 凭据；传输期间保持分享窗口打开。本次按用户要求直接归档打包，不运行功能测试或模拟器；IPA 未签名，请自行使用 LCsign 签名安装并复测分享窗口直传。'
           fi
           gh release upload "$TAG" release/GlassDrop-unsigned.ipa release/SHA256SUMS.txt release/GlassDrop-update.json release/GlassDrop.entitlements release/GlassDropShareExtension.entitlements --repo "$REPOSITORY" --clobber
           gh release edit "$TAG" --repo "$REPOSITORY" --draft=false --latest

@@ -4,7 +4,8 @@ import Darwin
 
 // macOS CLI only; no real App Group, UIKit, signing, network, or iOS Simulator is required.
 // swiftc -swift-version 6 -strict-concurrency=complete \
-//   ios/GlassDropShareExtension/ShareInboxWriter.swift ios/Tests/ShareInboxWriterTests.swift \
+//   ios/GlassDrop/AppGroupInbox.swift ios/GlassDropShareExtension/ShareInboxWriter.swift \
+//   ios/Tests/ShareInboxWriterTests.swift \
 //   -o build/share-inbox-writer-tests
 // build/share-inbox-writer-tests
 
