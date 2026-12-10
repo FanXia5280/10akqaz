@@ -154,6 +154,17 @@ def main():
           "moveItem" not in inbox and "renameat(completedFD" in inbox,
           "share queue reads are non-destructive and receipts precede source cleanup")
     share_writer = (ROOT / "GlassDropShareExtension/ShareInboxWriter.swift").read_text(encoding="utf-8-sig")
+    check("allowCoordinatedPathFallback: true" in share_writer and
+          "error == EPERM || error == EACCES" in share_writer and
+          "open(source.path, O_RDONLY | O_NOFOLLOW" in share_writer and
+          "Self.validateRegularFile(descriptor)" in share_writer,
+          "authorized provider path fallback is permission-only and keeps final-file validation")
+    share_tests = (ROOT / "Tests/ShareInboxWriterTests.swift").read_text(encoding="utf-8-sig")
+    check("shouldUseCoordinatedPathFallback(for: EPERM)" in share_tests and
+          "shouldUseCoordinatedPathFallback(for: EACCES)" in share_tests and
+          "shouldUseCoordinatedPathFallback(for: ELOOP)" in share_tests and
+          "shouldUseCoordinatedPathFallback(for: ENOTDIR)" in share_tests,
+          "share regressions cover permission and symlink traversal fallback boundaries")
     app_groups = re.findall(r'"(group\.[A-Za-z0-9.]+)"', inbox)
     extension_groups = re.findall(r'"(group\.[A-Za-z0-9.]+)"', share_writer)
     check(app_groups == extension_groups and app_groups[0] == "group.com.glassdrop.shared" and len(app_groups) == 6,

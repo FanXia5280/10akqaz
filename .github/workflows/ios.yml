@@ -222,7 +222,7 @@ jobs:
               raise SystemExit('Release checksum manifest does not match the IPA.')
           manifest = {
               'tag_name': tag, 'name': f'GlassDrop {tag}',
-              'body': '修复照片与视频新任务未自动进入上传队列的问题；主 App 与分享扩展可回退到当前 LCsign 签名实际授权的共享组。本构建按用户要求直接归档打包，功能由用户安装后手测。',
+              'body': '修复从「文件」等应用系统分享时，iOS 对已授权文件提供器路径返回权限错误、导致文件无法加入的问题；只在协调读取授权范围内回退，保留最终文件校验。',
               'html_url': f'https://github.com/{repository}/releases/tag/{tag}',
               'prerelease': False, 'draft': False,
               'published_at': datetime.now(timezone.utc).isoformat().replace('+00:00', 'Z'),
@@ -233,7 +233,7 @@ jobs:
           print(f'Built latest update index for GlassDrop {version}: {output.stat().st_size} bytes')
           PY
           if ! gh release view "$TAG" --repo "$REPOSITORY" >/dev/null 2>&1; then
-            gh release create "$TAG" --repo "$REPOSITORY" --draft --verify-tag --title "GlassDrop $TAG" --notes 'iOS 26+ 官方 Liquid Glass。修复照片与视频新任务未自动进入上传队列的问题；主 App 与分享扩展可回退到当前 LCsign 签名实际授权的共享组。按用户要求直接编译归档打包，不运行自动化功能测试或模拟器，功能由用户安装后手测。IPA 未签名：重签后请确认候选 App Group 仍在主 App 与扩展的实际签名权限中。'
+            gh release create "$TAG" --repo "$REPOSITORY" --draft --verify-tag --title "GlassDrop $TAG" --notes 'iOS 26+ 官方 Liquid Glass。修复从「文件」等应用系统分享时，iOS 对已授权文件提供器路径返回权限错误、导致文件无法加入的问题；只在协调读取授权范围内回退，保留最终文件校验。本次按用户要求直接归档打包，不运行功能测试或模拟器；IPA 未签名，请自行使用 LCsign 签名安装并复测 Files 分享。'
           fi
           gh release upload "$TAG" release/GlassDrop-unsigned.ipa release/SHA256SUMS.txt release/GlassDrop-update.json release/GlassDrop.entitlements release/GlassDropShareExtension.entitlements --repo "$REPOSITORY" --clobber
           gh release edit "$TAG" --repo "$REPOSITORY" --draft=false --latest

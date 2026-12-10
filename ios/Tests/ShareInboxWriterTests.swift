@@ -105,6 +105,13 @@ struct ShareInboxWriterTests {
         let canonicalData = try readSmallFile(canonicalVarSource)
         try expect(varData == marker && tmpData == marker && canonicalData == marker,
                    "regular files remain readable through /var, /tmp, and canonical URLs")
+        try expect(ShareInboxWriter.shouldUseCoordinatedPathFallback(for: EPERM),
+                   "coordinated provider URL fallback handles sandbox EPERM")
+        try expect(ShareInboxWriter.shouldUseCoordinatedPathFallback(for: EACCES),
+                   "coordinated provider URL fallback handles sandbox EACCES")
+        try expect(!ShareInboxWriter.shouldUseCoordinatedPathFallback(for: ELOOP) &&
+                   !ShareInboxWriter.shouldUseCoordinatedPathFallback(for: ENOTDIR),
+                   "symlink and non-directory traversal failures never use the coordinated path fallback")
 
         let directory = try container(in: varRoot, named: "real-directory")
         try marker.write(to: directory.appendingPathComponent("inside.mov"))

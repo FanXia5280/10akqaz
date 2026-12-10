@@ -244,7 +244,10 @@ final class ShareInboxWriter: @unchecked Sendable {
     }
 
     private func copy(_ source: URL, suggestedName: String?) throws {
-        let input = try Self.openRegularFile(source)
+        // The provider URL is opened only inside its NSFileCoordinator accessor and while
+        // its security scope is active. Some iOS File Provider directories deny descriptor-
+        // relative traversal from `/` with EPERM despite allowing the coordinated URL itself.
+        let input = try Self.openRegularFile(source, allowCoordinatedPathFallback: true)
         defer { close(input) }
         var info = stat()
         guard fstat(input, &info) == 0, (info.st_mode & S_IFMT) == S_IFREG, info.st_size >= 0 else {
@@ -386,7 +389,11 @@ final class ShareInboxWriter: @unchecked Sendable {
         return try expandSystemAlias(components, root: root)
     }
 
-    static func openRegularFile(_ source: URL) throws -> Int32 {
+    static func shouldUseCoordinatedPathFallback(for error: Int32) -> Bool {
+        error == EPERM || error == EACCES
+    }
+
+    static func openRegularFile(_ source: URL, allowCoordinatedPathFallback: Bool = false) throws -> Int32 {
         let raw = try rawPathComponents(source)
         var directoryFD = open("/", O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
         guard directoryFD >= 0 else { throw diskError("无法读取文件路径") }
@@ -396,23 +403,38 @@ final class ShareInboxWriter: @unchecked Sendable {
         // prevents custom symlinks in parent directories and the final file, including races.
         for component in components.dropLast() {
             let next = openat(directoryFD, component, O_RDONLY | O_DIRECTORY | O_NOFOLLOW | O_CLOEXEC)
-            guard next >= 0 else { throw diskError("文件路径含符号链接或不可访问的目录") }
+            guard next >= 0 else {
+                let traversalError = errno
+                guard allowCoordinatedPathFallback && Self.shouldUseCoordinatedPathFallback(for: traversalError) else {
+                    throw ImportFailure(message: "文件路径含符号链接或不可访问的目录（\(traversalError)）。")
+                }
+                // This fallback is used only from the NSFileCoordinator accessor while the
+                // provider's security-scoped URL is open. Keep O_NOFOLLOW on the leaf and
+                // validate the descriptor below; do not fall back for ELOOP/ENOTDIR.
+                let descriptor = open(source.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
+                guard descriptor >= 0 else { throw diskError("授权文件提供器路径不可读取") }
+                return try Self.validateRegularFile(descriptor)
+            }
             close(directoryFD)
             directoryFD = next
         }
         let fd = openat(directoryFD, components.last!, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
         guard fd >= 0 else { throw diskError("无法读取普通文件（不支持符号链接）") }
+        return try Self.validateRegularFile(fd)
+    }
+
+    private static func validateRegularFile(_ descriptor: Int32) throws -> Int32 {
         var info = stat()
-        guard fstat(fd, &info) == 0 else {
+        guard fstat(descriptor, &info) == 0 else {
             let error = diskError("无法检查接收文件")
-            close(fd)
+            close(descriptor)
             throw error
         }
         guard (info.st_mode & S_IFMT) == S_IFREG, info.st_size >= 0 else {
-            close(fd)
+            close(descriptor)
             throw ImportFailure(message: "不支持目录、符号链接或特殊文件。")
         }
-        return fd
+        return descriptor
     }
 
     private static func writeAll(_ file: Int32, bytes: UnsafeRawPointer, count: Int) throws {
